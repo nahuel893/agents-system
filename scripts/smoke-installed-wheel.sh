@@ -251,6 +251,17 @@ run_example() {
   log "${description}: audit.sink_not_registered logged once, no traceback"
 }
 
+# Issue #312: the wheel installs the `agents` command and its alias.
+log "running the installed agents command"
+for cli_command in "agents --help" "agents-system --help" "agents --version"; do
+  # shellcheck disable=SC2086
+  if ! (cd -- "${workdir}" && env -i "${workdir}/venv/bin/${cli_command%% *}" \
+    ${cli_command#* }) >"${workdir}/cli.log" 2>&1; then
+    cat -- "${workdir}/cli.log" >&2
+    fail "'${cli_command}' failed from the installed wheel"
+  fi
+done
+
 run_example library "${workdir}/README.md" "README library example"
 run_example quickstart "${workdir}/library-usage.md" "library-usage Quickstart"
 log "OK"

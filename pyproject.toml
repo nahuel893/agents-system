@@ -34,6 +34,12 @@ dependencies = [
     "prometheus-client>=0.20,<1.0",
 ]
 
+[project.scripts]
+# `agents` is the main command; `agents-system` is the alias that keeps working
+# when another package in the same environment also installs an `agents` command.
+agents = "agents_system.cli:main"
+agents-system = "agents_system.cli:main"
+
 [project.optional-dependencies]
 # The served app: HTTP and the channels. It runs on its database, which also
 # keeps its conversations, so it brings `postgres` too. Redis is only probed

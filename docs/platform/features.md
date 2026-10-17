@@ -133,6 +133,7 @@ Every feature of the kit on one page, with the name to reach it and the page tha
 | Extras | Server, database, SQL tool, embeddings and each chat provider are opt-in. | `agents-system[server]`, `[postgres]`, `[sql]`, `[embeddings]`, `[openai]`, `[anthropic]`, `[groq]`, `[ollama]`, `[all]` | as named | [Library usage](library-usage.md#extras) |
 | Missing-extra errors | Using a feature without its extra fails at once and names the extra to install. | `MissingExtraError`; `EXTRA_MODULES` in `agents_system.extras` | None | [Library usage](library-usage.md#extras) |
 | Roles inside the wheel | The predefined roles ship in the wheel, so a library user needs no checkout. | Wheel built with `uv build --wheel`; `scripts/smoke-installed-wheel.sh` | None | [Library usage](library-usage.md), [Release process](../operations/release-process.md) |
+| `agents` command | *(coming in the next release)* A command installed with the package, also named `agents-system`. `agents serve` runs the served app with uvicorn; `check`, `chat` and `db upgrade` follow in #312. | `agents serve --agents-root ./agents --port 8000`; `python -m agents_system` | `server` for `serve` | [CLI](cli.md) |
 | Releases | Versions and the changelog come from conventional commits. | `release-please-config.json`; `CHANGELOG.md` | None | [Release process](../operations/release-process.md) |
 
 ## Operations
