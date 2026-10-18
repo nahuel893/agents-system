@@ -37,6 +37,8 @@ A deployed agent serves many end users through one cached runtime. The platform 
 
 ### 1. Turn subject
 
+> **Amended by ADR-006 (Proposed):** the closed set of actor kinds gains `agent` (id: the delegating parent's runtime id), and a delegated child turn runs with its parent turn's subject. See [ADR-006 — Agent delegation](adr-006-agent-delegation.md).
+
 - **Two frozen types in the core.** `TurnSubject` names the end user a turn is for: a `key` (the isolation key, `participant:<id>`), plus the `channel` and normalized `address` it was resolved on, kept for delivery and audit only. `TurnActor` names who started the turn: a `kind` from a closed set (`channel`, `api`, `operator`, `scheduler`, `library`) and an `id`.
 - **Keyed by participant, not by address** (open question 1). An address can be reassigned to another person, and the deployment's directory already decides, per channel, which identity an address belongs to (`participants.py:93-95`). The directory contract gains one rule: a `Participant.id` is unique across every channel the directory serves, and two channels share a subject only when the directory returns the same id.
 - **How each kind of turn binds it:**
@@ -56,12 +58,16 @@ A deployed agent serves many end users through one cached runtime. The platform 
 
 ### 2. Actor and subject in audit
 
+> **Amended by ADR-006 (Proposed):** audit events and usage records of a delegation also carry `delegation_id`, `parent_runtime_id` and the depth. See [ADR-006 — Agent delegation](adr-006-agent-delegation.md).
+
 - Every audit event of a turn carries both: `actor` as `<kind>:<id>`, in the column that exists today and is always `None`, and a new nullable `subject` column holding the subject key, added by an Alembic migration. The address never goes in a column; inside a payload, the existing redactor handles it (`audit/recorder.py:85-94`).
 - Every usage record (part 5) carries the runtime id, the subject key and the actor.
 - Metrics gain a bounded `actor_kind` label and never a subject label (open question 4). One series per user is unbounded cardinality, and it would put personal identifiers on a scrape endpoint. Per-user figures come from the usage store's query API instead.
 - Turn logs carry the subject key and the actor, as they carry `session_id` today (`graph.py:1416-1418`).
 
 ### 3. Per-user data isolation
+
+> **Amended by ADR-012 (Proposed):** per-subject workspaces are files, not rows; they are keyed by (runtime id, subject key) like every per-user store, but fenced by the confined box and a path the model never supplies, not by row-level security. See [ADR-012 — Confined code execution](adr-012-confined-code-execution.md).
 
 - Every per-user table (facts, usage, schedules, the proactive queue) has a primary key that starts with (`runtime_id`, `subject_key`). The runtime id scopes it, not the agent name, because two deployments of one agent serve different people.
 - **A tool never holds a key.** It receives the `scope` handle from part 1, whose methods take no subject or runtime argument: the handle supplies both. Reads across subjects exist only on the operator API (part 6), never on a tool.
@@ -79,6 +85,8 @@ A deployed agent serves many end users through one cached runtime. The platform 
 
 ### 5. Budgets and authorization of outbound actions
 
+> **Amended by ADR-006 and ADR-014 (Proposed):** a delegated child's usage is recorded under its own runtime id and, under ADR-006's recommendation, also counts against the root agent's caps; a swarm reserves budget before it fans out and settles each child at its end. See [ADR-006 — Agent delegation](adr-006-agent-delegation.md) and [ADR-014 — Agent swarms](adr-014-agent-swarms.md).
+
 - **Set by the deployment.** Per-user caps (daily and monthly, in USD or tokens) are set per runtime id by the deployer, through a new `create_app(budgets=...)` argument or a `USER_BUDGETS` variable shaped like `DEPLOY_GRANTS`; a library caller passes them to `AgentRuntime`. An agent definition cannot raise them (open question 6).
 - **Checked before every model call.** `run_turn_with_usage` checks the subject's cap before the graph runs, and refuses an over-cap turn with no model call, a configurable user-facing message, a `budget_refused` audit event and a `TurnResult` that says it was refused. `_call_model` checks again before each later call in the same turn, so a tool loop overshoots by at most one call. Inbound turns of one conversation already run one at a time (`outbox.py:211-223`), which bounds concurrent overshoot on channels.
 - **Recorded at the existing choke point.** Usage is recorded where the turn is priced (`graph.py:1414-1434`), including a timed-out turn's lower bound. A turn on an unpriced model is counted in tokens and flagged, never priced by guessing; a USD cap on a runtime whose model has no price fails at boot.
@@ -87,6 +95,8 @@ A deployed agent serves many end users through one cached runtime. The platform 
 - **Gated by deploy grants.** Proactive sends need a new `send:proactive` and creating schedules a new `write:schedule`, both T2, registered next to `send:message` and `send:escalation` (`src/agents_system/permissions/builtins.py:141-142`). `send:proactive` is a sibling of `send:message`, not a descendant, so an existing `send:message` grant never covers it (ADR-003 R3). Being T2, both are revalidated at call time (ADR-002 C.10), and both need a `DEPLOY_GRANTS` entry (ADR-003, resolved decision 5). The agent opts in with typed fields; the deployer grants.
 
 ### 6. Retention, export and deletion per user
+
+> **Amended by ADR-012 (Proposed):** the per-subject workspace store registers as a `SubjectDataStore`, so retention, `export_subject` and `delete_subject` cover workspaces. See [ADR-012 — Confined code execution](adr-012-confined-code-execution.md).
 
 - **One policy.** Each per-user store has a retention setting, in seconds or `never`, parsed like `CHECKPOINTER_RETENTION_S`, and one purger enforces them all, in the shape of `CheckpointPurger` (`checkpointer.py:395`). Schedules end when deleted or when their owner is deleted.
 - **One registry.** Each store implements `SubjectDataStore` (`export(subject)`, `delete(subject)`) and registers it. A test fails when a table with a `subject_key` column has no registered store, so a new store cannot be forgotten.

@@ -11,7 +11,7 @@
 | 3 | Three memory types, platform-enforced isolation by `agent_id` | A. Agent model | ⏳ pending | #25 (blocked by #15 and #29) |
 | 4 | Durable working memory (checkpointer persistence) | A. Agent model | ✅ done | #24 |
 | 5 | `memory_policy` folded but unenforced | A. Agent model | ✅ done (enforced at the platform layer; see the implementation note under A.5) | #26 |
-| 6 | Delegation declared, not executable | A. Agent model | ⏳ pending | #15 (per-principal identity); #170 (ADR-006, agent-to-agent delegation) |
+| 6 | Delegation declared, not executable | A. Agent model | ⏳ pending | #15 (per-principal identity); #170 ([ADR-006](adr-006-agent-delegation.md), Proposed, agent-to-agent delegation) |
 | 7 | `agent.md` as reference definition | A. Agent model | ✅ done | `bcca9a0` |
 | 8 | BUG: role.md prose leaks as system prompt / design notes leak to users | B. Prompts | ✅ done | `307cc8a` (with 9) |
 | 9 | Universal base prompt contract | B. Prompts | ✅ done | `307cc8a` (with 8) |
@@ -80,7 +80,7 @@ integration does not yet verify or enforce (added 2026-09-22, after the
 first version merged in #100).
 
 Every claim about current code below is cited as `path:line` and was
-verified against `/home/nh/wt-adr-002` (branch `docs/adr-002-agent-model`,
+verified against a worktree of this ADR (branch `docs/adr-002-agent-model`,
 base `e9d37e3`) with `rg`/`bat` at the time of writing — not against any
 cached index. Several citations in the brief that produced this ADR needed
 correction against that verification; they are listed in **Corrections**
@@ -397,6 +397,8 @@ what a role can actually do today.
 ---
 
 #### A.6 — Delegation: declared, not executable
+
+> **Amended by ADR-006 (Proposed):** delegation becomes one `delegate_<child>` tool per permitted child, built at the parent's build time and keyed on runtime ids and the ADR-011 turn subject rather than on A.1/A.2. See [ADR-006 — Agent delegation](adr-006-agent-delegation.md).
 
 **Current state.** `delegation_policy` (`allowed`, `permitted_child_roles`,
 `max_depth`) is declared and merged the same way `memory_policy` is
@@ -745,6 +747,8 @@ iterates every public tool builder and asserts each has a valid tier — #109.
 
 > **Superseded by ADR-003:** the shipped invariant rejects every T3 permission class, not only `exec:*` names, and raises `UntrustedInputGrantError`. See [ADR-003 — Permission hierarchy](adr-003-permission-hierarchy.md).
 
+> **Amended by ADR-012 (Proposed):** whether an `untrusted_input` agent may hold the new T2 `Confined` family (code run in a confined per-subject box, never on the host) is an owner decision there, recommended yes. See [ADR-012 — Confined code execution](adr-012-confined-code-execution.md).
+
 **Current state.** `untrusted_input` does not exist anywhere in the
 codebase today (exhaustive search across `src/`, `platform/`, `tests/`,
 `docs/` returns zero hits). The only relevant existing concept is the
@@ -1032,6 +1036,8 @@ its regression counterpart, and the adapter-scoping regression).
 ---
 
 #### C.14 — T3 sandbox (bubblewrap)
+
+> **Amended by ADR-012 (Proposed):** the sandbox gains a nested-user-namespace ban (#286), resolved and refused binds (#244), seccomp and cgroup limits, and a second, confined profile over per-subject workspaces. See [ADR-012 — Confined code execution](adr-012-confined-code-execution.md).
 
 **Current state.** No sandboxing exists. Exhaustive search for
 `bwrap`/`bubblewrap`/`sandbox` across `src/agents_system/` returns zero hits.
@@ -1561,7 +1567,7 @@ close the remaining platform boundary gaps` (#101) had already replaced
 `CatalogSource` design in both `docs/platform/tool.md` and
 `docs/architecture/permission-model.md` — #101 landed after this ADR's base
 commit (`e9d37e3`) but before #106 started. Re-verified against
-`/home/nh/wt-106-docs`: neither file mentions `pgvector`, `rag_catalog_search`,
+the #106 docs worktree: neither file mentions `pgvector`, `rag_catalog_search`,
 or `catalog_embeddings` any more. #106's actual work for this item was
 therefore only the `sensitive:`/`always_revalidate` fix — adding the missing
 `always_revalidate` mention to `tool.md`'s injection-sequence step 4
@@ -2115,7 +2121,7 @@ none are addressed above:
 ## Corrections
 
 Found while verifying every citation in the brief that produced this ADR
-against `/home/nh/wt-adr-002` directly, rather than trusting the brief or
+against this ADR's worktree directly, rather than trusting the brief or
 any cached index:
 
 1. **`docs/platform/tool.md`'s "sensitive" description is not literally a
@@ -2151,8 +2157,8 @@ any cached index:
    where they occurred (e.g. C.15's `EscalationChannel`/`KnowledgeBase`
    citations, A.2's `webhook.py`/`openai_adapter.py` line ranges).
 5. **`scripts/smoke.py` and `connectors/stubs.py`, surfaced by an initial
-   CodeGraph query against the main checkout (`/home/nh/agents-system`,
-   ahead at commit `5ce3f2c`), do not exist in this worktree's base
+   CodeGraph query against the main checkout (ahead at commit
+   `5ce3f2c`), do not exist in this worktree's base
    (`e9d37e3`).** Neither file is cited anywhere in the body above — this is
    recorded only as a concrete instance of the exact staleness trap this
    change's own instructions warned about, encountered and avoided during

@@ -31,8 +31,8 @@ Ejecutar la prueba de migración solo contra una base PostgreSQL nueva y desecha
 
 ```bash
 OUTBOX_TEST_DATABASE_URL="$ISOLATED_OUTBOX_DATABASE_URL" \
-  PYTHONPATH=/home/nh/wt-44-webhook-worker/src \
-  /home/nh/agents-system/.venv/bin/python -m pytest -q -m integration tests/test_outbox_migration_integration.py
+  PYTHONPATH=src \
+  .venv/bin/python -m pytest -q -m integration tests/test_outbox_migration_integration.py
 ```
 
 El operador debe crear primero la base desechable, definir `ISOLATED_OUTBOX_DATABASE_URL` con su URL asyncpg y eliminar la base al terminar.
@@ -158,9 +158,9 @@ El valor por defecto, `10`, coincide con el objetivo de lanzamiento de la Etapa 
 
 Agregar un canal está en `docs/platform_es/channel.md`.
 
-## Relación con ADR-002 G.4/G.22
+## Relación con ADR-002 G.22 y A.4
 
-Este documento usa la abreviatura G.4/G.22 solicitada. En el ADR actual, G.22 trata el historial de chat durable y remite a A.4, “Memoria de trabajo durable”. W1 elige PostgreSQL como fuente de verdad para el traspaso entrante mediante inbox y outbox. No decide el backend de historial de chat durable.
+En ADR-002, G.22 trata el historial de chat durable y remite a A.4, “Memoria de trabajo durable”. W1 elige PostgreSQL como fuente de verdad para el traspaso entrante mediante inbox y outbox. No decide el backend de historial de chat durable.
 
 ## Límite de reversión
 

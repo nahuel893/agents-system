@@ -31,8 +31,8 @@ Run the migration test only against a newly created, disposable PostgreSQL datab
 
 ```bash
 OUTBOX_TEST_DATABASE_URL="$ISOLATED_OUTBOX_DATABASE_URL" \
-  PYTHONPATH=/home/nh/wt-44-webhook-worker/src \
-  /home/nh/agents-system/.venv/bin/python -m pytest -q -m integration tests/test_outbox_migration_integration.py
+  PYTHONPATH=src \
+  .venv/bin/python -m pytest -q -m integration tests/test_outbox_migration_integration.py
 ```
 
 The operator must first create the disposable database, set `ISOLATED_OUTBOX_DATABASE_URL` to its asyncpg URL, and remove the database after the test.
@@ -158,9 +158,9 @@ The default, `10`, matches ADR-001's Stage A launch target ("10 concurrent conve
 
 Adding a channel is `docs/platform/channel.md`.
 
-## Relation to ADR-002 G.4/G.22
+## Relation to ADR-002 G.22 and A.4
 
-This document uses the requested G.4/G.22 shorthand. In the current ADR, G.22 covers durable chat history and points to A.4, “Durable working memory.” W1 chooses PostgreSQL as the inbound-handoff source of truth for the inbox and outbox. It does **not** decide the durable chat-history backend.
+In ADR-002, G.22 covers durable chat history and points to A.4, “Durable working memory.” W1 chooses PostgreSQL as the inbound-handoff source of truth for the inbox and outbox. It does **not** decide the durable chat-history backend.
 
 ## Rollback boundary
 

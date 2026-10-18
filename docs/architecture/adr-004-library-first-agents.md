@@ -128,6 +128,8 @@ sibling `agent.py` file, which cannot coexist with the already-existing
 
 ### D7 — `examples/demo/app.py`, not a packaged entry point
 
+> **Amended by ADR-015 (Proposed):** the package gains a packaged entry point, the `agents` command (alias `agents-system`, and `python -m agents_system`); the demo itself stays a plain script. See [ADR-015 — The command-line interface](adr-015-command-line-interface.md).
+
 > **Amended by ADR-010:** the demo moves to registering reference agents from
 > `examples/agents/` with `create_app(agents=...)`, not a predefined-role
 > name. See [ADR-010 — Capability-based evals, with predefined roles as reference agents](adr-010-capability-evals-and-reference-agents.md).

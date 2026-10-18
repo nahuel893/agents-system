@@ -76,6 +76,10 @@ implementation to have something concrete to gate.
 
 ### 3. Execution limits
 
+> **Amended by ADR-006 (Proposed):** `max_delegation_depth=2` is enforced, at build and at call time, and a delegating parent's tool-call timeout must contain its child's whole turn. See [ADR-006 — Agent delegation](adr-006-agent-delegation.md).
+
+> **Amended by ADR-013 (Proposed):** the outbox-lease bound on turn length applies only to runtimes bound to a channel; library, CLI and adapter runtimes get their own deployment-set ceiling (ADR-013 D6). See [ADR-013 — Workspace tools](adr-013-workspace-tools.md).
+
 **What exists:** `_validate_execution_limits` (`harness/loader.py:1611-1645`)
 enforces that an override may only tighten `_PLATFORM_DEFAULT_LIMITS`
 (`harness/loader.py:156-162`: `tool_call_timeout_s=10`,
@@ -232,6 +236,8 @@ when they widen; land it alongside ADR-004.
 contract this check would enforce.
 
 ### 9. Concurrency and scale
+
+> **Amended by ADR-014 (Proposed):** child turns of a swarm run inside their parent's admission slot under a process-wide child semaphore, and the pool validator counts that semaphore (`pool_size + max_overflow >= max_concurrent_turns + max_concurrent_children + 2`). See [ADR-014 — Agent swarms](adr-014-agent-swarms.md).
 
 **What exists:** inbound WhatsApp messages are durably persisted to the
 Postgres outbox and the webhook answers immediately

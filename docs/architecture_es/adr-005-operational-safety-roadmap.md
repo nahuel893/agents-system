@@ -84,6 +84,10 @@ de `OrderWriter` para tener algo concreto que bloquear.
 
 ### 3. Límites de ejecución
 
+> **Enmendado por ADR-006 (Propuesto):** `max_delegation_depth=2` se aplica, al construir y al llamar, y el timeout de llamada de herramienta de un padre que delega debe contener el turno completo de su hijo. Ver [ADR-006 — Delegación entre agentes](adr-006-agent-delegation.md).
+
+> **Enmendado por ADR-013 (Propuesto):** el límite que impone el lease del outbox a la duración del turno se aplica solo a los runtimes ligados a un canal; los runtimes de biblioteca, CLI y adaptador tienen su propio techo definido por el despliegue (ADR-013 D6). Ver [ADR-013 — Herramientas de workspace](adr-013-workspace-tools.md).
+
 **Qué existe:** `_validate_execution_limits` (`harness/loader.py:1611-1645`)
 impone que un override solo puede ajustar `_PLATFORM_DEFAULT_LIMITS` hacia
 abajo (`harness/loader.py:156-162`: `tool_call_timeout_s=10`,
@@ -254,6 +258,8 @@ ADR-004.
 rol/versión que este check impondría.
 
 ### 9. Concurrencia y escala
+
+> **Enmendado por ADR-014 (Propuesto):** los turnos hijos de un enjambre se ejecutan dentro del slot de admisión de su padre bajo un semáforo de hijos de todo el proceso, y el validador del pool cuenta ese semáforo (`pool_size + max_overflow >= max_concurrent_turns + max_concurrent_children + 2`). Ver [ADR-014 — Enjambres de agentes](adr-014-agent-swarms.md).
 
 **Qué existe:** los mensajes entrantes de WhatsApp se persisten de forma
 durable en el outbox de Postgres y el webhook responde de inmediato

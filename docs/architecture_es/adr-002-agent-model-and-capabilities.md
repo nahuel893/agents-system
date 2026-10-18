@@ -11,7 +11,7 @@
 | 3 | Tres tipos de memoria, aislamiento por `agent_id` impuesto por la plataforma | A. Modelo de agentes | ⏳ pendiente | #25 (bloqueado por #15 y #29) |
 | 4 | Memoria de trabajo durable (persistencia del checkpointer) | A. Modelo de agentes | ✅ hecho | #24 |
 | 5 | `memory_policy` mezclada pero sin aplicarse | A. Modelo de agentes | ✅ hecho (aplicada en la capa de plataforma; ver la nota de implementación bajo A.5) | #26 |
-| 6 | Delegación declarada, no ejecutable | A. Modelo de agentes | ⏳ pendiente | #15 (identidad por principal); #170 (ADR-006, delegación agente a agente) |
+| 6 | Delegación declarada, no ejecutable | A. Modelo de agentes | ⏳ pendiente | #15 (identidad por principal); #170 ([ADR-006](adr-006-agent-delegation.md), Propuesto, delegación agente a agente) |
 | 7 | `agent.md` como definición de referencia | A. Modelo de agentes | ✅ hecho | `bcca9a0` |
 | 8 | BUG: el prosa de role.md se filtra como prompt de sistema / notas de diseño se filtran a usuarios | B. Prompts | ✅ hecho | `307cc8a` (con 9) |
 | 9 | Contrato universal del prompt base | B. Prompts | ✅ hecho | `307cc8a` (con 8) |
@@ -86,7 +86,7 @@ verifica ni exige (agregado el 2026-09-22, después de que la primera versión
 se mergeara en #100).
 
 Toda afirmación sobre el código actual, más abajo, está citada como
-`ruta:línea` y fue verificada contra `/home/nh/wt-adr-002` (rama
+`ruta:línea` y fue verificada contra un árbol de trabajo de este ADR (rama
 `docs/adr-002-agent-model`, base `e9d37e3`) con `rg`/`bat` al momento de
 escribir este documento — no contra ningún índice en caché. Varias citas
 del encargo (*brief*) que dio origen a este ADR necesitaron corrección
@@ -439,6 +439,8 @@ importa para quien audite qué puede hacer realmente un rol hoy.
 ---
 
 #### A.6 — Delegación: declarada, no ejecutable
+
+> **Enmendado por ADR-006 (Propuesto):** la delegación pasa a ser una herramienta `delegate_<child>` por cada hijo permitido, construida cuando se construye el padre y ligada a ids de runtime y al sujeto del turno de ADR-011, y no a A.1/A.2. Ver [ADR-006 — Delegación entre agentes](adr-006-agent-delegation.md).
 
 **Estado actual.** `delegation_policy` (`allowed`, `permitted_child_roles`,
 `max_depth`) está declarada y se mezcla de la misma manera que
@@ -834,6 +836,8 @@ público de herramientas y verifica que cada una tenga un tier válido —
 
 > **Reemplazado por ADR-003:** el invariante entregado rechaza toda clase de permiso T3, no solo nombres `exec:*`, y genera `UntrustedInputGrantError`. Ver [ADR-003 — Jerarquía de permisos](adr-003-permission-hierarchy.md).
 
+> **Enmendado por ADR-012 (Propuesto):** que un agente `untrusted_input` pueda tener la nueva familia T2 `Confined` (código ejecutado en una caja confinada por sujeto, nunca en el host) es una decisión del responsable allí, con recomendación de que sí. Ver [ADR-012 — Ejecución de código confinada](adr-012-confined-code-execution.md).
+
 **Estado actual.** `untrusted_input` no existe hoy en ningún lugar del
 código (una búsqueda exhaustiva en `src/`, `platform/`, `tests/`, `docs/`
 devuelve cero coincidencias). El único concepto existente relacionado es la
@@ -1153,6 +1157,8 @@ adaptador).
 ---
 
 #### C.14 — Sandbox T3 (bubblewrap)
+
+> **Enmendado por ADR-012 (Propuesto):** el sandbox incorpora la prohibición de user namespaces anidados (#286), binds resueltos y rechazados (#244), límites de seccomp y cgroup, y un segundo perfil, confinado, sobre los workspaces por sujeto. Ver [ADR-012 — Ejecución de código confinada](adr-012-confined-code-execution.md).
 
 **Estado actual.** No existe ningún sandbox. Una búsqueda exhaustiva de
 `bwrap`/`bubblewrap`/`sandbox` en `src/agents_system/` devuelve cero
@@ -1736,7 +1742,7 @@ the remaining platform boundary gaps` (#101) ya había reemplazado
 provisto por el despliegue, tanto en `docs/platform/tool.md` como en
 `docs/architecture/permission-model.md` — #101 se fusionó después del
 commit base de este ADR (`e9d37e3`) pero antes de que #106 comenzara.
-Reverificado contra `/home/nh/wt-106-docs`: ninguno de los dos archivos
+Reverificado contra el árbol de trabajo de docs de #106: ninguno de los dos archivos
 menciona ya `pgvector`, `rag_catalog_search` ni `catalog_embeddings`. El
 trabajo real de #106 para este ítem fue entonces solo la corrección de
 `sensitive:`/`always_revalidate`: agregar la mención faltante de
@@ -2339,7 +2345,7 @@ modelo de agentes o de capacidades, y ninguno se aborda arriba:
 ## Correcciones
 
 Halladas al verificar cada cita del encargo (*brief*) que dio origen a este
-ADR directamente contra `/home/nh/wt-adr-002`, en vez de confiar en el
+ADR directamente contra el árbol de trabajo de este ADR, en vez de confiar en el
 encargo o en cualquier índice en caché:
 
 1. **La descripción de "sensitive" en `docs/platform/tool.md` no es
@@ -2384,7 +2390,7 @@ encargo o en cualquier índice en caché:
    línea de `webhook.py`/`openai_adapter.py` de A.2).
 5. **`scripts/smoke.py` y `connectors/stubs.py`, que aparecieron en una
    consulta inicial de CodeGraph contra el checkout principal
-   (`/home/nh/agents-system`, más adelantado, en el commit `5ce3f2c`), no
+   (más adelantado, en el commit `5ce3f2c`), no
    existen en la base de este árbol de trabajo (`e9d37e3`).** Ninguno de
    los dos archivos se cita en ningún lugar del cuerpo de arriba — esto se
    registra solo como una instancia concreta de la trampa exacta de
