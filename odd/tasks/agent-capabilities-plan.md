@@ -164,3 +164,11 @@ Four read-only explorers mapped the ground. Their key findings:
     - no `/home/`;
     - heading and line parity in every EN/ES pair;
     - `pytest -k 'doc or adr or feature or twin or stale or link'`: 144 passed.
+  - **Native review of 166c46f.** Assessed high risk (15 files, 229 lines). The owner granted consent. Lineage `review-572ccf2b873077cf`: four lenses, approved and acknowledged.
+  - **Advisory findings, not fixed here.** The review left seven non-blocking findings, kept as follow-ups for the owner's ADR review:
+    - ADR-015:107, two findings: the exit-4 row of the table reads as contradicting D9.
+    - ADR-015:220: whether retrying `ask` after exit 4 is safe.
+    - ADR-012:109: availability cost of failing closed without a quota.
+    - ADR-012:129: the export wait bound is not guaranteed.
+    - ADR-014:78: the reservation margin is not specified.
+    - Plan:440: quota conformance cannot be tested offline.
