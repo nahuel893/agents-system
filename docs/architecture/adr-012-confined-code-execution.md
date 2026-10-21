@@ -106,6 +106,7 @@ C.11's intent survives either way: an instruction planted in a message never bec
   - CPU time, memory (address space), process count and file size, through `prlimit`;
   - cgroup v2 CPU, memory and pids limits where the host delegates a cgroup to the service;
   - wall time through the tool timeout, with the process group killed;
+  - disk use while a run is in progress. The private `/tmp` is a tmpfs capped with `bwrap --size`. The workspace sits on a quota-backed filesystem, such as an XFS project quota per workspace, whose hard limit is the workspace size cap. A disk bomb stops at the cap, not at a full host disk. A host that cannot give the workspace a quota returns `sandbox_unavailable`, as a host without `bwrap` does;
   - workspace size, checked after every run, which marks the workspace over quota and refuses further writes until it shrinks.
 - **A port for heavier boxes.** The box sits behind a port, `ConfinedBox`. A deployment may plug in a heavier implementation, such as gVisor or a microVM, if it passes the D7 conformance suite.
 - **Linux only.** On any other OS, and on a Linux host without `bwrap`, the tools return `sandbox_unavailable` and never fall back to running unconfined.
@@ -114,6 +115,10 @@ C.11's intent survives either way: an instruction planted in a message never bec
 
 - **One per (runtime id, subject key)**, under the policy's base directory. The directory name is a hash of the pair, never the raw key. It is created on first use, mode `0700`.
 - **One run at a time.** Only one run per workspace at a time, enforced by a per-workspace lock. Two turns of one user through the API cannot interleave writes.
+  - **What the lock is.** An in-process lock keyed by the workspace's hashed name. It supports one process per workspace base directory, with the server, its webhook worker and the retention purger all in that process.
+  - **Why not a database lock.** Workspaces need no database: the fence is a path (below). Turn admission is per process too (ADR-005 §9), so a per-process lock adds no new limit to a deployment.
+  - **The limit.** Several workers or replicas sharing one base directory are unsupported, because an in-process lock does not hold across them. The docs state it. A cross-process lock comes with ADR-005 §9's shared limiter.
+  - **Waiting counts against the timeout.** A run waits for the lock inside its tool-call timeout. If the timeout expires first, nothing runs and the call returns `workspace_busy`.
 - **Data in:** files written by ADR-013's workspace-scope file tools, or by deployment code through the subject scope handle. Never database credentials or environment values.
 - **Data out:** the run's output (D5), and ADR-013's file tools reading the workspace.
 - **Lifecycle through ADR-011's registry.**
@@ -121,6 +126,7 @@ C.11's intent survives either way: an instruction planted in a message never bec
   - **Export.** An archive of the directory.
   - **Delete.** Removes the directory.
   - **Registration.** The workspace store registers as a `SubjectDataStore`, so `export_subject` and `delete_subject` cover it.
+  - **Against a run in progress.** Purge, export and delete take the same per-workspace lock before they touch the directory. None of them captures or removes a half-written state, and no run writes into a removed directory. A run holds the lock for at most its tool timeout, because its process group is killed then. Export and delete wait that long at most; the purger skips a locked workspace until its next pass.
 - **The fence is a path, not row-level security.** A workspace is files, not rows, so ADR-011 §3's database fence does not apply. The fence is the box: the process derives the path from the scope handle, and the model never supplies it.
 
 ### D5 — Output and audit
@@ -130,7 +136,7 @@ C.11's intent survives either way: an instruction planted in a message never bec
   - the actor and subject (ADR-011 §2) and the runtime id;
   - the SHA-256 and size of the code, but never the code text, which can hold personal data;
   - the effective limits;
-  - the outcome: exit code, timeout, killed by a limit, or `sandbox_unavailable`;
+  - the outcome: exit code, timeout, killed by a limit, `workspace_busy` or `sandbox_unavailable`;
   - the bytes of output.
 
 ### D6 — Who enables it
@@ -148,7 +154,7 @@ C.11's intent survives either way: an instruction planted in a message never bec
   - a symlink out of the workspace;
   - `ptrace`;
   - a nested user namespace;
-  - fork, memory and disk bombs;
+  - fork and memory bombs, and disk bombs in the workspace and in `/tmp`;
   - printing the environment;
   - a timeout that must kill the whole process group.
 - **Every attempt has an expected outcome.** Blocked, or contained within limits, and the suite asserts it.
@@ -160,6 +166,8 @@ C.11's intent survives either way: an instruction planted in a message never bec
 - The kit takes on a Linux-only feature with a security boundary to maintain. Each sandbox change runs the conformance suite.
 - Workspaces count as per-user data: every deployment that enables them has their retention, export and deletion.
 - Under Option B, resource abuse by an attacker who controls a conversation is bounded, not prevented.
+- Workspaces support one process per base directory. Several workers or replicas need a cross-process lock first.
+- The workspace needs a quota-backed filesystem. A host without one cannot enable the tools.
 
 ## Alternatives considered
 
@@ -172,8 +180,8 @@ C.11's intent survives either way: an instruction planted in a message never bec
 
 | Phase | Scope | Proves |
 |---|---|---|
-| 1 | #286 and #244 in the shared sandbox; seccomp; cgroup and `prlimit` limits; the `ConfinedBox` port; the conformance suite | The conformance suite, offline where `bwrap` exists |
-| 2 | Per-subject workspaces: the store, the lock, retention, export and delete through the registry | Registry tests: two subjects, deletion and export |
+| 1 | #286 and #244 in the shared sandbox; seccomp; cgroup, `prlimit` and in-run disk limits; the `ConfinedBox` port; the conformance suite | The conformance suite, offline where `bwrap` exists |
+| 2 | Per-subject workspaces: the store, the lock, retention, export and delete through the registry | Registry tests: two subjects, deletion and export. Lock tests: two runs on one workspace serialize; a lock wait past the tool timeout returns `workspace_busy`; export and delete during a run wait for it, and the purger skips the workspace |
 | 3 | `run_python`, `run_shell`, the `Confined` family, the D2 rule, the `confined_run` audit event, output as untrusted data | Mechanism-suite cases; live scenarios under ADR-010's existing "Commands and output" and "Untrusted-input resistance" capabilities |
 | 4 | Optional, if the owner wants it: an approval checkpoint for `untrusted_input` agents | Its own ADR item |
 

@@ -34,7 +34,7 @@ Not in scope:
 
 Four read-only explorers mapped the ground. Their key findings:
 
-- **CLI.** The #312 worktree holds T1 only (skeleton plus `serve`, commit ab823a7, not pushed). There is no exit-code contract and no `--json`. structlog writes to stdout in library mode because `setup_logging()` is only called from `main.py`. Migrations are referenced from the Dockerfile, `docker-compose.prod.yml`, `live_harness._run_migrations`, 10 test modules and EN/ES docs. `check` cannot reuse `resolve_tool_surface` as it stands, because an unknown tool raises `InjectionError`.
+- **CLI.** The #312 worktree holds T1 only (skeleton plus `serve`, commit ab823a7, not pushed). There is no exit-code contract and no `--json`. structlog writes to stdout in library mode because `setup_logging()` is only called from `main.py`. Migrations are referenced from the Dockerfile, `docker-compose.prod.yml`, `live_harness._run_migrations`, 12 test modules (`rg -l alembic tests` at 98aa9e8) and EN/ES docs. `check` cannot reuse `resolve_tool_surface` as it stands, because an unknown tool raises `InjectionError`.
 - **Sub-agents and swarms.**
   - No runtime exists. `delegation_policy` and `max_delegation_depth` are parsed but never enforced (`agent/graph.py:114`), and `spawn:*` has no consumer.
   - The docs conflict on child permissions: the child manifest intersected with the user's RBAC, versus #170's "never exceeds its parent".
@@ -67,7 +67,7 @@ Four read-only explorers mapped the ground. Their key findings:
   - D1, D2 (with a `--strict` flag) and D4 follow what the PR built.
   - `--json`, `ask` and `--env-file` move to a follow-up PR.
   - ADR-005 gets an amendment note for the migration path.
-- [ ] T6 — Split the branch into eight commits and run the native review on each (route: inline git, native review per commit; trigger: START on the whole branch stopped with `lens_context_budget_exceeded`). The owner chose this on 2026-10-21 ("Dividir y revisar"). The pre-split branch is kept as `backup/acp-pre-split` (74d1f8b). The commits:
+- [x] T6 — Split the branch into eight commits and run the native review on each (route: inline git, native review per commit; trigger: START on the whole branch stopped with `lens_context_budget_exceeded`). The owner chose this on 2026-10-21 ("Dividir y revisar"). The pre-split branch is kept as `backup/acp-pre-split` (74d1f8b). The commits:
   1. ADR-006
   2. ADR-012
   3. ADR-013
@@ -76,6 +76,7 @@ Four read-only explorers mapped the ground. Their key findings:
   6. the index, the amendment notes and the G.4 fix
   7. the plan EN, with this document
   8. the plan ES
+- [x] T7 — Address the 16 non-blocking advisory findings from the T6 reviews, EN + ES (route: delegated writer on Opus; trigger: 2+ non-trivial files, design clarifications).
 
 ## Acceptance criteria
 
@@ -132,4 +133,34 @@ Four read-only explorers mapped the ground. Their key findings:
     - forbidden-terms scan exit 1 (clean);
     - no `/home/` paths;
     - heading parity: ADR-015 20/20 and the plan 48/48;
+    - `pytest -k 'doc or adr or feature or twin or stale or link'`: 144 passed.
+- 2026-10-21: T6 done.
+  - **The split.** Eight commits, ee45f0c to 415de84. The tree equals the pre-split branch plus this document's T6 entry.
+  - **Native review, one slice at a time.** The owner granted every consent.
+
+    | Slice | Commits | Lenses | Result |
+    |---|---|---|---|
+    | 1 | ADR-006 + ADR-012 | reliability | approved, acknowledged |
+    | — | ADR-013 | none (passive) | — |
+    | 2 | ADR-014 + ADR-015 | reliability | approved, acknowledged |
+    | 3 | the index, the amendment notes and the G.4 fix (high risk) | all four | approved, acknowledged |
+    | 4 | the plan EN with this document | reliability | approved, acknowledged |
+    | 5 | the plan ES | reliability | approved, acknowledged |
+
+  - **Advisory findings.** The reviews left 16 non-blocking advisory findings. They go to T7.
+- 2026-10-21: T7 done. All 16 findings are fixed in EN and ES, and none was skipped.
+  - **ADR-012.** A quota-backed workspace, with `/tmp` as a capped tmpfs. A host without a quota fails closed with `sandbox_unavailable`. The per-workspace lock is in-process, and the single-process limit is stated; purge, export and delete take the same lock.
+  - **ADR-014.**
+    - A child waiting on its own delegates releases its slot.
+    - Settlement is shielded from cancellation.
+    - Reservations expire at the root timeout plus a margin.
+    - A failing child no longer cancels its siblings.
+  - **ADR-015.** `ask` exits 4 on `tool_errors` or `timed_out`, and `check` defines exit 2 as a usage error.
+  - **ADR-006.** D8 gains five mechanism cases.
+  - **The index.** The ES twin link is fixed, and the next free number is derived from the table.
+  - **The plan.** The CLI-4 exit codes and the WS-4 acceptance are fixed. The plan's acceptance lines mirror the new guarantees.
+  - **Checks:**
+    - forbidden-terms clean;
+    - no `/home/`;
+    - heading and line parity in every EN/ES pair;
     - `pytest -k 'doc or adr or feature or twin or stale or link'`: 144 passed.

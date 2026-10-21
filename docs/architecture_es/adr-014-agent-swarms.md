@@ -44,6 +44,7 @@ El kit aporta el arnés, los topes y las reglas de prompt. No entrena a un orque
 - **Las herramientas de delegación la activan.** Cada hijo abre su propia sesión (ADR-006 D7), así que las herramientas de delegación de ADR-006 activan `concurrency_safe=True`.
 - **El paso de herramientas se divide en dos.** `_execute_tools` ejecuta las llamadas seguras para concurrencia de un paso de forma concurrente en un grupo de tareas, acotado por D3. Ejecuta todas las demás llamadas en secuencia sobre la sesión compartida, como hoy.
 - **Cada llamada conserva sus propias guardas.** Cada llamada concurrente conserva su propio `asyncio.timeout(tool_call_timeout_s)` y su propia auditoría y métricas.
+- **Un hijo que falla nunca cancela a sus hermanos.** La tarea de cada hijo captura sus propias excepciones y las devuelve como su resultado `failed` (ADR-006 D7), de modo que ninguna excepción llega al grupo de tareas. Solo el timeout del turno, o la cancelación del padre, cancela a todos los hijos.
 - **Orden.** Los resultados se agregan en el orden en que el modelo emitió las llamadas, sea cual sea el orden en que terminen, de modo que la transcripción es determinista.
 - **Conteo.** Cada llamada de delegación cuenta como una llamada a herramienta contra `max_tool_calls`. Cada fallo cuenta hacia `max_tool_errors`.
 - **Cancelación.** El timeout del turno cancela a todos los hijos que sigan en ejecución. Cada uno se cierra como describe ADR-006 D7.
@@ -58,12 +59,13 @@ El kit aporta el arnés, los topes y las reglas de prompt. No entrena a un orque
 
 - **Dónde viven.** Los dos primeros son límites de ejecución: la definición puede ajustarlos a la baja y el despliegue fija su techo, como los límites de #278. El tercero es un ajuste del servidor junto a `max_concurrent_turns`.
 - **Topes duros.** Los tres tienen topes duros en el código.
+- **Ningún slot se retiene mientras se espera.** Un hijo que espera sus propias llamadas de delegación libera su slot de `max_concurrent_children` durante la espera, y vuelve a tomar un slot antes de su siguiente paso del modelo, dentro de su timeout de llamada a herramienta. Mientras espera no retiene ni un slot ni la sesión compartida de su paso. Solo los hijos en ejecución retienen slots, así que un abanico anidado no puede llenar el semáforo con hijos que esperan slots. Es la regla de D4 para los slots de admisión, un nivel más abajo.
 
 ### D4 — Admisión
 
 - **Ningún slot de turno nuevo.** Los turnos hijos se ejecutan dentro del slot de admisión del padre y no toman ningún slot de `TurnAdmissionLimiter`. De lo contrario, diez padres esperando a sus hijos ocuparían los diez slots y provocarían un deadlock.
 - **Qué los acota en cambio.** El semáforo de hijos de todo el proceso de D3.
-- **Dimensionamiento del pool.** El validador del pool pasa a ser `pool_size + max_overflow >= max_concurrent_turns + max_concurrent_children + 2`, porque cada hijo en ejecución puede tener una sesión mientras el paso de su padre tiene otra.
+- **Dimensionamiento del pool.** El validador del pool pasa a ser `pool_size + max_overflow >= max_concurrent_turns + max_concurrent_children + 2`, porque cada hijo en ejecución puede tener una sesión mientras el paso de su padre tiene otra. Un hijo que espera a sus propios hijos no tiene ninguna sesión (D3), así que la cuenta se sostiene a todas las profundidades.
 - **Solo servidor.** El uso como biblioteca no tiene limitador ni validador. Allí solo se aplican los topes de D3.
 
 ### D5 — Presupuesto
@@ -73,6 +75,8 @@ El kit aporta el arnés, los topes y las reglas de prompt. No entrena a un orque
   - **El techo.** Las reservas están limitadas por el presupuesto restante por usuario.
 - **Admisión parcial.** Se ejecutan solo tantos hijos como cubra el presupuesto restante. El resto devuelve `refused/budget_reserved`.
 - **Liquidar al terminar el hijo.** El consumo real de cada hijo reemplaza su reserva cuando termina, con éxito o con fallo, y los turnos que agotaron su tiempo conservan su cota inferior.
+- **La liquidación sobrevive a la cancelación.** La escritura de la liquidación está protegida de la cancelación, de modo que un hijo cancelado por el timeout del turno (D2) igual se liquida.
+- **Las reservas vencen.** Cada reserva lleva un vencimiento: el `total_execution_timeout_s` del turno raíz más un margen. Una reserva que sigue abierta después de su vencimiento, por una caída, una liquidación fallida o una sesión perdida, cuenta como consumo por su estimación en el período en que se hizo. Sale de la cuenta con el período diario o mensual del tope en vez de reducir para siempre el presupuesto del usuario.
 - **Qué gana el registro.** Las operaciones `reserve` y `settle`, y la verificación del tope cuenta las reservas abiertas.
 - **Por qué.** Esto cierra el sobrepaso que deja abierto un registro escrito solo al final del turno.
 - **Qué topes.** Siguen la decisión de ADR-006 D6. Bajo su recomendación, los topes de la raíz cubren todo el árbol.
@@ -133,8 +137,8 @@ El kit aporta el arnés, los topes y las reglas de prompt. No entrena a un orque
 
 | Fase | Alcance | Demuestra |
 |---|---|---|
-| 1 | `concurrency_safe`, el paso de herramientas dividido, los topes y rechazos de D3, resultados ordenados, cancelación | Pruebas offline con hijos con guion que duermen y fallan; casos de la suite de mecanismo por cada tope |
-| 2 | Admisión dentro del slot del padre, el semáforo de hijos, el validador del pool, reserva y liquidación de presupuesto | Pruebas de concurrencia; pruebas de integración del registro sobre Postgres; `tests/test_live_load_phase3.py` |
+| 1 | `concurrency_safe`, el paso de herramientas dividido, los topes y rechazos de D3, resultados ordenados, cancelación | Pruebas offline con hijos con guion que duermen y fallan, donde los hermanos de un hijo que falla igual terminan; casos de la suite de mecanismo por cada tope |
+| 2 | Admisión dentro del slot del padre, el semáforo de hijos, el validador del pool, reserva y liquidación de presupuesto | Pruebas de concurrencia, incluido un abanico anidado con el semáforo de hijos lleno, que termina sin un timeout; pruebas de integración del registro sobre Postgres, donde un hijo cancelado se liquida y una reserva huérfana vence en su propio período; `tests/test_live_load_phase3.py` |
 | 3 | `swarm_id`, métricas, el caso de uso de referencia (D8), las reglas de prompt del orquestador, docs EN + ES | El escenario de composición en vivo del caso de uso elegido |
 
 Los ítems de trabajo están en el [plan de capacidades de agentes](../delivery_es/agent-capabilities-plan.md).

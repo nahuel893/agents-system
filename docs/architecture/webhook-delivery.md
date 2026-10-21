@@ -27,7 +27,7 @@ Its downgrade is intentionally destructive only after safety checks:
 2. Once no incomplete rows remain, it drops `outbox_work` and `webhook_inbox`.
 3. That drop deletes completed work history as well.
 
-Run the migration test only against a newly created, disposable PostgreSQL database. The test performs a downgrade and fails if `OUTBOX_TEST_DATABASE_URL` is unset. Never point it at an application or shared test database:
+Run the migration test only against a newly created, disposable PostgreSQL database. The test performs a downgrade and fails if `OUTBOX_TEST_DATABASE_URL` is unset. Never point it at an application or shared test database. Run it from the repository root, because its paths are relative:
 
 ```bash
 OUTBOX_TEST_DATABASE_URL="$ISOLATED_OUTBOX_DATABASE_URL" \

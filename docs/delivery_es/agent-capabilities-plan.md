@@ -69,7 +69,7 @@ Verificado contra el código en `main` en `98aa9e8`, no de memoria. Las filas de
 |---|---|---|
 | CLI | **Ninguna en `main`.** Sin `[project.scripts]`, sin `__main__.py`. #317 agrega `agents` con `check`, `chat`, `serve`, `db upgrade` y `db current` | `pyproject.toml`; en #317, `src/agents_system/cli/` |
 | Logging fuera del servidor | **El valor por defecto de structlog, a stdout.** `setup_logging()` solo la llama la app servida. La CLI de #317 envía los logs a stderr en ERROR; el valor por defecto de la biblioteca no cambia | `observability/logging.py:16`, `main.py:1852`; en #317, `cli/_common.py` |
-| Migraciones | **Solo en la raíz del repositorio, no en el wheel.** #317 las pasa al paquete | `alembic.ini:8`; `Dockerfile:39-40`; `docker-compose.prod.yml:66`; `evals/live_harness.py:564`; 12 módulos de prueba; en #317, `src/agents_system/migrations/versions/` |
+| Migraciones | **Solo en la raíz del repositorio, no en el wheel.** #317 las pasa al paquete | `alembic.ini:8`; `Dockerfile:39-40`; `docker-compose.prod.yml:66`; `evals/live_harness.py:564`; 12 módulos de prueba (`rg -l alembic tests` en `98aa9e8`); en #317, `src/agents_system/migrations/versions/` |
 | Explicar una superficie de herramientas | **Parcial.** Las denegaciones vuelven como `(name, reason)`, pero una herramienta desconocida lanza una excepción. #317 agrega `explain_denial` para las herramientas registradas | `harness/injector.py:155`, `:191` |
 | Streaming | **Ninguno.** `stream: true` recibe HTTP 400 | `integration/openai_adapter.py:258-259` (#314) |
 | Delegación | **Solo declarada.** La política y la profundidad se parsean y nunca se leen | `agent/spec.py:281`; `harness/loader.py:178`; `agent/graph.py:113-114` |
@@ -197,7 +197,7 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
   - límites;
   - la política de memoria.
 
-  Flags: `--grant` y `--registry`; `--strict` y `--json` (`agents-system.check/v1`) con CLI-6. Códigos de salida: 0 cuando el informe se muestra, denegaciones incluidas; 3 con `--strict` ante cualquier denegación; 1 para un agente sin resolver.
+  Flags: `--grant` y `--registry`; `--strict` y `--json` (`agents-system.check/v1`) con CLI-6. Códigos de salida: 0 cuando el informe se muestra, denegaciones incluidas; 3 con `--strict` ante cualquier denegación; 1 para un agente sin resolver; 2 para un error de uso, como la falta del argumento del agente.
 - **Aceptación:** salida para una herramienta equipada y para cada motivo de denegación; los códigos de salida 0, 1 y 2 están probados (#317); el código de salida 3 y el esquema JSON se prueban con CLI-6.
 - **Offline:** pruebas unitarias mediante `main([...])`; el smoke del wheel ejecuta `agents check` sobre una copia del `sales-agent` de referencia.
 - **En vivo:** Exempt. Es un comando de solo lectura sobre CLI-3, y no aplica ninguna fila.
@@ -222,19 +222,19 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
 - **Estado:** sin empezar.
 - **Issue:** nuevo. **Depende de:** CLI-1. **Tamaño:** M.
 - **Alcance:** lo que #317 deja de ADR-015.
-  - `agents ask` (D9): un turno sin estado; la respuesta en stdout; los mismos flags que `chat`.
-  - `--json` para `check` y `ask` (D3), con los esquemas `agents-system.check/v1` y `agents-system.ask/v1`. El documento de `ask` lleva la respuesta, las llamadas a herramientas, el consumo y cómo terminó el turno.
+  - `agents ask` (D9): un turno sin estado; la respuesta en stdout; los mismos flags que `chat`; salida 4 cuando el turno termina por errores de herramienta o por un timeout (D2).
+  - `--json` para `check` y `ask` (D3), con los esquemas `agents-system.check/v1` y `agents-system.ask/v1`. El documento de `ask` lleva la respuesta, las llamadas a herramientas, el consumo y cómo terminó el turno, en `ended`.
   - `check --strict` (D2, D7): salida 3 ante cualquier herramienta declarada denegada.
   - `--env-file` (D5). La lectura directa de `.env` que hace `chat` pasa por el mismo orden de precedencia.
   - Las llamadas a herramientas y sus resultados en stderr en `chat` (D8).
   - Pruebas de ayuda de referencia (*golden*), y pruebas de subproceso de `agents`, `agents-system` y `python -m agents_system` (D11).
 - **Aceptación:**
-  - `ask` sale con 0 ante una respuesta, incluida una respuesta controlada de límite, y con 1 ante un error de runtime;
+  - `ask` sale con 0 cuando `ended` es `answered` o `limit_reached`, con 4 cuando es `tool_errors` o `timed_out`, y con 1 ante un error de runtime, con una prueba por cada final;
   - ambos documentos JSON validan contra sus esquemas;
   - `check --strict` sale con 3 ante una denegación, y `check` simple sigue saliendo con 0;
   - `--env-file` reemplaza al `.env` implícito, y ninguna salida imprime un secreto;
   - el stdout de `chat` no lleva ninguna llamada a herramienta;
-  - los tres puntos de entrada dan los mismos códigos de salida y la misma separación entre stdout y stderr, 3 y 130 incluidos.
+  - los tres puntos de entrada dan los mismos códigos de salida y la misma separación entre stdout y stderr, 3, 4 y 130 incluidos.
 - **Offline:** un modelo con guion; pruebas de esquema; textos de ayuda de referencia; pruebas de subproceso de los tres puntos de entrada.
 - **En vivo:**
   - un escenario de `ask`: un turno que necesita una herramienta, sobre el modelo de referencia;
@@ -324,7 +324,11 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
   - `AgentRuntime` y `build_runtime` dejan de aplicar `check_turn_fits_lease`.
   - `create_app` lo conserva para los runtimes ligados a un canal (`main.py:1500`).
   - Un nuevo techo `max_turn_timeout_s`, 540 s por defecto, acota a todos los demás runtimes.
-- **Aceptación:** un runtime de biblioteca con un turno de 30 minutos se construye; un runtime ligado a un canal con el mismo límite se niega a arrancar; nada cambia con los valores por defecto.
+- **Aceptación:**
+  - con el techo por defecto de 540 s, un runtime de biblioteca con un turno de 30 minutos se rechaza, como hoy;
+  - con `max_turn_timeout_s` elevado a 30 minutos, el mismo runtime de biblioteca se construye;
+  - un runtime ligado a un canal con un turno de 30 minutos se niega a arrancar, sea cual sea `max_turn_timeout_s`;
+  - con los valores por defecto, todo runtime que hoy se construye se sigue construyendo, y todo runtime que hoy se rechaza se sigue rechazando.
 - **Offline:** pruebas de validación de límites; pruebas de arranque para un enlace a un canal.
 - **En vivo:** RT, más `tests/test_live_eval_runtime.py`.
 - **Docs:** `docs/platform/policy.md` (límites), `docs/operations/deployment.md`; actualizar la fila de funcionalidades "Deployment-raised execution limits".
@@ -374,7 +378,10 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
   - el hijo no ve el historial del padre;
   - una instrucción plantada en la respuesta de un hijo sigue siendo un dato;
   - un timeout del hijo devuelve `failed/timeout`;
-  - cancelar al padre cancela al hijo.
+  - cancelar al padre, o agotar su timeout de llamada a herramienta, cancela al hijo y cierra las llamadas a herramientas abiertas del hijo;
+  - el texto de la excepción de un hijo nunca llega al modelo padre;
+  - un fallo de delegación cuenta hacia el `max_tool_errors` del padre;
+  - el hijo nunca recibe la sesión por paso del padre.
 - **Offline:** padre e hijos con guion; casos de mecanismo para timeout y cancelación.
 - **En vivo:** RT, más una nueva capacidad `delegation` con su padre de prueba y dos hijos de prueba (EVAL).
 - **Docs:** `docs/platform/delegation.md`, `docs/platform/live-eval.md`.
@@ -430,7 +437,7 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
 
 - **Issue:** nuevo. **Depende de:** CE-1; ADR-012 aceptado. **Tamaño:** M.
 - **Alcance:** ADR-012 D3 y D7: el filtro seccomp, límites de `prlimit` y de cgroup v2, el puerto `ConfinedBox` y la suite de conformidad de intentos de escape.
-- **Aceptación:** cada intento de escape de ADR-012 D7 se bloquea o se contiene, y se verifica; `sandbox_unavailable` sin `bwrap`.
+- **Aceptación:** cada intento de escape de ADR-012 D7 se bloquea o se contiene, y se verifica; `sandbox_unavailable` sin `bwrap` o sin una cuota para el workspace.
 - **Offline:** la suite de conformidad, omitida con un motivo donde falte `bwrap`.
 - **En vivo:** RT.
 - **Docs:** `docs/operations/sandbox-bwrap.md`, un nuevo `docs/platform/confined-execution.md`.
@@ -442,7 +449,7 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
   - un directorio por (id de runtime, clave del sujeto), con nombre hasheado y modo `0700`;
   - un lock por workspace;
   - retención, exportación y borrado como un `SubjectDataStore` registrado.
-- **Aceptación:** dos sujetos nunca ven los archivos del otro; `export_subject` y `delete_subject` cubren los workspaces; un turno sin sujeto se rechaza.
+- **Aceptación:** dos sujetos nunca ven los archivos del otro; `export_subject` y `delete_subject` cubren los workspaces; un turno sin sujeto se rechaza; dos ejecuciones sobre un mismo workspace se serializan, y una espera del lock que supera el timeout de la herramienta devuelve `workspace_busy`; la exportación y el borrado durante una ejecución la esperan, y el purgador salta el workspace.
 - **Offline:** pruebas del registro, incluida la prueba existente de que todo almacén por usuario está registrado.
 - **En vivo:** Exempt hasta que CE-4 equipe una herramienta. Todavía no hay comportamiento expuesto al modelo.
 - **Docs:** `docs/platform/end-user-scope.md` (retención, exportación, borrado), `docs/platform/confined-execution.md`.
@@ -485,7 +492,7 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
   - resultados ordenados;
   - `max_parallel_children` y `max_children_per_turn`, con rechazos estructurados;
   - cancelación.
-- **Aceptación:** N llamadas de delegación en un paso toman aproximadamente el tiempo de la más lenta; las demás herramientas siguen siendo secuenciales sobre la sesión compartida; los topes rechazan en vez de descartar.
+- **Aceptación:** N llamadas de delegación en un paso toman aproximadamente el tiempo de la más lenta; las demás herramientas siguen siendo secuenciales sobre la sesión compartida; los topes rechazan en vez de descartar; un hijo que falla nunca cancela a sus hermanos.
 - **Offline:** hijos con guion que duermen y fallan; casos de mecanismo por cada tope.
 - **En vivo:** RT.
 - **Docs:** un nuevo `docs/platform/swarms.md`, `docs/platform/policy.md` (los nuevos límites).
@@ -494,7 +501,7 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
 
 - **Issue:** nuevo. **Depende de:** SW-1. **Tamaño:** S.
 - **Alcance:** ADR-014 D4. Los turnos hijos no toman ningún slot de admisión; `max_concurrent_children`; el validador del pool lo cuenta.
-- **Aceptación:** los padres saturados nunca caen en deadlock; el arranque rechaza un pool demasiado pequeño para turnos más hijos.
+- **Aceptación:** los padres saturados nunca caen en deadlock; un abanico anidado con el semáforo de hijos lleno termina sin un timeout; el arranque rechaza un pool demasiado pequeño para turnos más hijos.
 - **Offline:** pruebas de concurrencia; pruebas del validador de configuración.
 - **En vivo:** LOAD.
 - **Docs:** `docs/operations/deployment.md` (dimensionamiento del pool), `docs/platform/swarms.md`.
@@ -503,7 +510,7 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
 
 - **Issue:** nuevo. **Depende de:** SW-1, DEL-4. **Tamaño:** M.
 - **Alcance:** ADR-014 D5: `reserve` y `settle` en el registro de consumo, con una migración en la ubicación empaquetada; admisión parcial según el presupuesto restante.
-- **Aceptación:** los hijos en paralelo no pueden superar juntos el tope de un usuario; las reservas se liquidan ante éxito, fallo y timeout.
+- **Aceptación:** los hijos en paralelo no pueden superar juntos el tope de un usuario; las reservas se liquidan ante éxito, fallo, timeout y cancelación; una reserva huérfana vence en su propio período y deja de reducir el presupuesto.
 - **Offline:** pruebas del registro; una prueba de integración con Postgres.
 - **En vivo:** RT.
 - **Docs:** `docs/platform/end-user-scope.md`, `docs/platform/swarms.md`.
@@ -553,7 +560,7 @@ Cada ADR debe aceptarse antes de que empiece su ola. Dentro de los ADR, estas de
 
 | Capa | Qué demuestra |
 |---|---|
-| Suite de mecanismo (offline, en cada PR) | Ninguna herramienta sin el grant o la política; profundidad excedida; un hijo por encima de su propio grant; un padre no confiable con un hijo T3 hace fallar la construcción; el anidamiento de timeouts hace fallar la construcción; un timeout del hijo devuelve `failed/timeout`; la cancelación llega al hijo |
+| Suite de mecanismo (offline, en cada PR) | Ninguna herramienta sin el grant o la política; profundidad excedida; un hijo por encima de su propio grant; un padre no confiable con un hijo T3 hace fallar la construcción; el anidamiento de timeouts hace fallar la construcción; un timeout del hijo devuelve `failed/timeout`; la cancelación llega al hijo y cierra sus llamadas a herramientas abiertas; un ciclo de delegación hace fallar la construcción; el texto de la excepción de un hijo queda fuera del modelo padre; un fallo de delegación cuenta hacia `max_tool_errors`; el hijo usa su propia sesión |
 | Capacidad de comportamiento `delegation` (en vivo) | El modelo elige al hijo correcto, le da una tarea autocontenida, informa su resultado y nombra a un hijo que falló |
 | Composición (en vivo) | Orchestrator → sales-agent a través del arnés. Una vez aterrizado SW-5, también el escenario de enjambre de referencia |
 

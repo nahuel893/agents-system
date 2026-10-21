@@ -70,7 +70,7 @@ The package installs a command, `agents`, with `agents-system` as an alias and `
 - the `Dockerfile` (lines 39-40);
 - `docker-compose.prod.yml` (line 66, `alembic upgrade head`);
 - the live harness (`_run_migrations(database_url, *, repo_root)`, `src/agents_system/evals/live_harness.py:564`);
-- 12 test modules (`rg -l alembic tests`);
+- 12 test modules (`rg -l alembic tests`, measured at `98aa9e8`);
 - docs in EN and ES (`docs/operations/deployment.md`, `docs/platform/audit.md`, `docs/platform/conversation-memory.md`, `docs/platform/features.md`, ADR-005, and their twins).
 
 **`check` cannot reuse the injector as it is.**
@@ -104,11 +104,13 @@ The package installs a command, `agents`, with `agents-system` as an alias and `
 | 1 | A runtime error, a missing extra, or an agent that does not resolve |
 | 2 | A usage error |
 | 3 | `check --strict` found a denied declared tool |
+| 4 | `ask`'s turn ended without an answer, on tool errors or a timeout |
 | 130 | Interrupted (Ctrl-C) |
 
 - **How `main` maps them.**
   - **1:** it catches `CLIError` and `MissingExtraError` and prints the reason on stderr, as one line with no traceback.
   - **2:** an argparse error, an unknown command, or no command.
+  - **4:** `ask` returns it when its turn ends on tool errors or a timeout (D9).
   - **130:** it catches `KeyboardInterrupt`.
 - **Why `check` exits 0 with denials by default.** A tool left without a grant is often deliberate: the deployment or the library caller grants it. So the report shows the denial without failing. `--strict` turns any denied declared tool into exit 3, which gives CI a gate.
 - **Where they are documented.** In `docs/platform/cli.md`.
@@ -183,7 +185,8 @@ The package installs a command, `agents`, with `agents-system` as an alias and `
 - **Exit code.**
   - 0 when the report renders, denied tools included;
   - 3 with `--strict`, on any denied declared tool;
-  - 1 when the agent does not resolve, or when `--registry` or a `--grant` cannot be loaded.
+  - 1 when the agent does not resolve, or when `--registry` or a `--grant` cannot be loaded;
+  - 2 on a usage error, such as a missing agent argument (D2).
 
 ### D8 — `chat`
 
@@ -208,9 +211,13 @@ The package installs a command, `agents`, with `agents-system` as an alias and `
   - the reply;
   - each tool call, with its name and status;
   - the turn's usage;
-  - how the turn ended: `answered`, `limit_reached`, `tool_errors` or `timed_out`.
+  - how the turn ended, in `ended`: `answered`, `limit_reached`, `tool_errors` or `timed_out`.
 - **Flags.** It takes the same `--model`, `--provider`, `--grant` and `--registry` flags as `chat`.
-- **Exit code.** It exits 0 whenever the turn produced a reply, including a controlled limit reply, and 1 on a runtime error.
+- **Exit code.** Every ending prints a reply, because the runtime ends limit trips, tool errors and timeouts with a controlled reply. The exit code tells them apart:
+  - 0 when `ended` is `answered` or `limit_reached`;
+  - 4 when `ended` is `tool_errors` or `timed_out`;
+  - 1 on a runtime error.
+- **Why 4 for tool errors and timeouts.** A harness that only runs a shell command reads the exit code, not `--json`. A failing tool or a timeout is something it may retry or report, so exit 0 would hide it. A limit reply is the agent stopping inside the bounds its definition sets, so it stays 0. Adding code 4 is a minor change under D2's contract.
 - **Delivery.** The decision is unchanged, and the follow-up delivers it (plan item CLI-6).
 
 ### D10 — Deferred
@@ -229,20 +236,20 @@ The package installs a command, `agents`, with `agents-system` as an alias and `
 - **What moves to the follow-up.**
   - **Golden help texts,** so an accidental flag change fails a test.
   - **Subprocess tests** of `agents`, `agents-system` and `python -m agents_system`, with the same exit codes and the same split between stdout and stderr.
-  - **Tests of the exit codes #317 does not cover:** 3 and 130.
+  - **Tests of the exit codes #317 does not cover:** 3, 4 and 130, with one `ask` test per ending.
   - **`--json`** against its schema.
   - **A live scenario for `ask`:** one turn that needs a tool, on the reference model.
 - **Platforms.** Nothing in the CLI is shell-specific, so it should work on macOS and Windows, but only Linux is tested, and the docs say so.
 
 ### D12 — Delivery through #317 and one follow-up
 
-- **#317 delivers** D1, D2 without `--strict`, D4, D6 and D10, and part of D7, D8 and D11.
+- **#317 delivers** D1, D2 without `--strict` and code 4, D4, D6 and D10, and part of D7, D8 and D11.
 - **One follow-up pull request delivers** (plan item CLI-6):
   - D3, `--json` and its schemas;
   - D2's `--strict`;
   - D5, `--env-file` and the precedence order;
   - D8's tool calls on stderr;
-  - D9, `agents ask`;
+  - D9, `agents ask`, with D2's code 4;
   - D11's golden help tests and subprocess tests.
 - **CLI-3, with #310,** delivers D7's harness reason: "not in registry" moves from `cli/check.py` into the harness.
 - **`ab823a7` is superseded** by #317 and will not be pushed.
@@ -273,6 +280,6 @@ The package installs a command, `agents`, with `agents-system` as an alias and `
 |---|---|---|
 | #317, for #312 | The entry points and dispatch (D1); exit codes 0, 1, 2 and 130 (D2); logging (D4); migrations in the package, with `db upgrade` and `db current` (D6); `check` with `explain_denial` (D7); `chat` and its live scenario (D8); docs EN + ES, the wheel smoke and the CI migration job | CLI-1, CLI-2, CLI-4, CLI-5, CLI-7 |
 | CLI-3, with #310 | "Not in registry" as a harness reason, shared with #310's warning (D7) | CLI-3 |
-| The follow-up, a new issue | `ask` and its live scenario (D9); `--json` (D3); `--strict` (D2, D7); `--env-file` (D5); tool calls on stderr (D8); golden help and subprocess tests (D11) | CLI-6 |
+| The follow-up, a new issue | `ask`, its exit code 4 and its live scenario (D9); `--json` (D3); `--strict` (D2, D7); `--env-file` (D5); tool calls on stderr (D8); golden help and subprocess tests (D11) | CLI-6 |
 
 The work items are in the [agent capabilities plan](../delivery/agent-capabilities-plan.md).

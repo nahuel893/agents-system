@@ -135,7 +135,13 @@ La delegación se apoya en estos dos. No necesita #23.
 
 - **Sin conexión (offline):**
   - pruebas de dos agentes con modelos con guion: la herramienta aparece solo con política y grant, y se cumplen los topes del traspaso, el envoltorio no confiable, la propagación del sujeto y el actor `agent`;
-  - casos de la suite de mecanismo (`tests/test_mechanism_suite.py`) para cada guarda: profundidad excedida, grant ausente, hijo por encima de su propio grant (Opción B), un padre no confiable con un hijo T3 que hace fallar la construcción, un anidamiento de timeouts que hace fallar la construcción, y un timeout del hijo que devuelve `failed/timeout`.
+  - casos de la suite de mecanismo (`tests/test_mechanism_suite.py`) para cada guarda: profundidad excedida, grant ausente, hijo por encima de su propio grant (Opción B), un padre no confiable con un hijo T3 que hace fallar la construcción, un anidamiento de timeouts que hace fallar la construcción, y un timeout del hijo que devuelve `failed/timeout`;
+  - casos de la suite de mecanismo para las garantías de D2 y D7, cada uno con una aserción observable:
+    - un ciclo de delegación hace fallar la construcción, nombrando a ambos agentes;
+    - cancelar el turno del padre, o agotar su timeout de llamada a herramienta, cancela al hijo, y se cierran las llamadas a herramientas abiertas del hijo;
+    - un hijo que lanza una excepción devuelve `failed/error`, y el texto de su excepción no aparece en la entrada del modelo padre pero sí en el log y en la auditoría;
+    - un fallo de delegación cuenta hacia el `max_tool_errors` del padre;
+    - la sesión de base de datos del hijo es la suya, nunca la sesión por paso del padre.
 - **En vivo:**
   - una capacidad de comportamiento `delegation` en la suite de ADR-010: un padre de prueba con dos hijos de prueba sobre los backends de referencia. El modelo debe elegir al hijo correcto, darle una tarea autocontenida, informar el resultado del hijo y decirlo cuando un hijo falló;
   - un escenario de composición, orchestrator → sales-agent, sobre el modelo de referencia mediante `tests/test_live_eval_composition.py`;

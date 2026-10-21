@@ -69,7 +69,7 @@ Verified against the code on `main` at `98aa9e8`, not from memory. The CLI rows 
 |---|---|---|
 | CLI | **None on `main`.** No `[project.scripts]`, no `__main__.py`. #317 adds `agents` with `check`, `chat`, `serve`, `db upgrade` and `db current` | `pyproject.toml`; on #317, `src/agents_system/cli/` |
 | Logging outside the server | **structlog's default, to stdout.** `setup_logging()` is called only by the served app. #317's CLI sends logs to stderr at ERROR; the library default is unchanged | `observability/logging.py:16`, `main.py:1852`; on #317, `cli/_common.py` |
-| Migrations | **Repository root only, not in the wheel.** #317 moves them into the package | `alembic.ini:8`; `Dockerfile:39-40`; `docker-compose.prod.yml:66`; `evals/live_harness.py:564`; 12 test modules; on #317, `src/agents_system/migrations/versions/` |
+| Migrations | **Repository root only, not in the wheel.** #317 moves them into the package | `alembic.ini:8`; `Dockerfile:39-40`; `docker-compose.prod.yml:66`; `evals/live_harness.py:564`; 12 test modules (`rg -l alembic tests` at `98aa9e8`); on #317, `src/agents_system/migrations/versions/` |
 | Explaining a tool surface | **Partial.** Denials come back as `(name, reason)`, but an unknown tool raises. #317 adds `explain_denial` for registered tools | `harness/injector.py:155`, `:191` |
 | Streaming | **None.** `stream: true` gets HTTP 400 | `integration/openai_adapter.py:258-259` (#314) |
 | Delegation | **Declared only.** The policy and depth are parsed and never read | `agent/spec.py:281`; `harness/loader.py:178`; `agent/graph.py:113-114` |
@@ -197,7 +197,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
   - limits;
   - the memory policy.
 
-  Flags: `--grant` and `--registry`; `--strict` and `--json` (`agents-system.check/v1`) with CLI-6. Exit codes: 0 when the report renders, denials included; 3 with `--strict` on any denial; 1 for an unresolved agent.
+  Flags: `--grant` and `--registry`; `--strict` and `--json` (`agents-system.check/v1`) with CLI-6. Exit codes: 0 when the report renders, denials included; 3 with `--strict` on any denial; 1 for an unresolved agent; 2 for a usage error, such as a missing agent argument.
 - **Accept:** output for an equipped tool and for each denial reason; exit codes 0, 1 and 2 are tested (#317); exit code 3 and the JSON schema are tested with CLI-6.
 - **Offline:** unit tests through `main([...])`; the wheel smoke runs `agents check` on a copy of the reference `sales-agent`.
 - **Live:** Exempt. It is a read-only command over CLI-3, and no row applies.
@@ -222,19 +222,19 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 - **Status:** not started.
 - **Issue:** new. **Depends on:** CLI-1. **Size:** M.
 - **Scope:** what #317 leaves of ADR-015.
-  - `agents ask` (D9): one stateless turn; the reply on stdout; the same flags as `chat`.
-  - `--json` for `check` and `ask` (D3), with the schemas `agents-system.check/v1` and `agents-system.ask/v1`. The `ask` document holds the reply, the tool calls, the usage and how the turn ended.
+  - `agents ask` (D9): one stateless turn; the reply on stdout; the same flags as `chat`; exit 4 when the turn ends on tool errors or a timeout (D2).
+  - `--json` for `check` and `ask` (D3), with the schemas `agents-system.check/v1` and `agents-system.ask/v1`. The `ask` document holds the reply, the tool calls, the usage and how the turn ended, in `ended`.
   - `check --strict` (D2, D7): exit 3 on any denied declared tool.
   - `--env-file` (D5). `chat`'s direct read of `.env` goes through the same precedence order.
   - Tool calls and their results on stderr in `chat` (D8).
   - Golden help tests, and subprocess tests of `agents`, `agents-system` and `python -m agents_system` (D11).
 - **Accept:**
-  - `ask` exits 0 on a reply, including a controlled limit reply, and 1 on a runtime error;
+  - `ask` exits 0 when `ended` is `answered` or `limit_reached`, 4 when it is `tool_errors` or `timed_out`, and 1 on a runtime error, with one test per ending;
   - both JSON documents validate against their schemas;
   - `check --strict` exits 3 on a denial, and plain `check` still exits 0;
   - `--env-file` replaces the implicit `.env`, and no output prints a secret;
   - `chat`'s stdout carries no tool call;
-  - the three entry points give the same exit codes and the same stdout and stderr split, 3 and 130 included.
+  - the three entry points give the same exit codes and the same stdout and stderr split, 3, 4 and 130 included.
 - **Offline:** a scripted model; schema tests; golden help texts; subprocess tests of the three entry points.
 - **Live:**
   - an `ask` scenario: one turn that needs a tool, on the reference model;
@@ -324,7 +324,11 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
   - `AgentRuntime` and `build_runtime` stop applying `check_turn_fits_lease`.
   - `create_app` keeps it for channel-bound runtimes (`main.py:1500`).
   - A new `max_turn_timeout_s` ceiling, default 540 s, bounds every other runtime.
-- **Accept:** a library runtime with a 30-minute turn builds; a channel-bound runtime with the same limit refuses to boot; nothing changes with the defaults.
+- **Accept:**
+  - with the default 540 s ceiling, a library runtime with a 30-minute turn is refused, as today;
+  - with `max_turn_timeout_s` raised to 30 minutes, the same library runtime builds;
+  - a channel-bound runtime with a 30-minute turn refuses to boot, whatever `max_turn_timeout_s` is;
+  - with the defaults, every runtime that builds today still builds, and every one refused today is still refused.
 - **Offline:** limit-validation tests; boot tests for a channel binding.
 - **Live:** RT, plus `tests/test_live_eval_runtime.py`.
 - **Docs:** `docs/platform/policy.md` (limits), `docs/operations/deployment.md`; update the features row "Deployment-raised execution limits".
@@ -374,7 +378,10 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
   - the child sees no parent history;
   - a planted instruction in a child's reply stays data;
   - a child timeout returns `failed/timeout`;
-  - cancelling the parent cancels the child.
+  - cancelling the parent, or tripping its tool-call timeout, cancels the child and closes the child's open tool calls;
+  - a child's exception text never reaches the parent model;
+  - a delegate failure counts toward the parent's `max_tool_errors`;
+  - the child never receives the parent's per-step session.
 - **Offline:** scripted parent and children; mechanism cases for timeout and cancellation.
 - **Live:** RT, plus a new `delegation` capability with its fixture parent and two fixture children (EVAL).
 - **Docs:** `docs/platform/delegation.md`, `docs/platform/live-eval.md`.
@@ -430,7 +437,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 
 - **Issue:** new. **Depends on:** CE-1; ADR-012 accepted. **Size:** M.
 - **Scope:** ADR-012 D3 and D7: the seccomp filter, `prlimit` and cgroup v2 limits, the `ConfinedBox` port, and the conformance suite of escape attempts.
-- **Accept:** every escape attempt in ADR-012 D7 is blocked or contained, and asserted; `sandbox_unavailable` without `bwrap`.
+- **Accept:** every escape attempt in ADR-012 D7 is blocked or contained, and asserted; `sandbox_unavailable` without `bwrap` or without a workspace quota.
 - **Offline:** the conformance suite, skipped with a reason where `bwrap` is absent.
 - **Live:** RT.
 - **Docs:** `docs/operations/sandbox-bwrap.md`, a new `docs/platform/confined-execution.md`.
@@ -442,7 +449,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
   - a directory per (runtime id, subject key), with a hashed name and mode `0700`;
   - a per-workspace lock;
   - retention, export and delete as a registered `SubjectDataStore`.
-- **Accept:** two subjects never see each other's files; `export_subject` and `delete_subject` cover workspaces; a turn with no subject is refused.
+- **Accept:** two subjects never see each other's files; `export_subject` and `delete_subject` cover workspaces; a turn with no subject is refused; two runs on one workspace serialize, and a lock wait past the tool timeout returns `workspace_busy`; export and delete during a run wait for it, and the purger skips the workspace.
 - **Offline:** registry tests, including the existing test that every per-user store is registered.
 - **Live:** Exempt until CE-4 equips a tool. There is no model-facing behavior yet.
 - **Docs:** `docs/platform/end-user-scope.md` (retention, export, deletion), `docs/platform/confined-execution.md`.
@@ -485,7 +492,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
   - ordered results;
   - `max_parallel_children` and `max_children_per_turn`, with structured refusals;
   - cancellation.
-- **Accept:** N delegate calls in one step take about the time of the slowest one; other tools stay sequential on the shared session; caps refuse rather than drop.
+- **Accept:** N delegate calls in one step take about the time of the slowest one; other tools stay sequential on the shared session; caps refuse rather than drop; a failing child never cancels its siblings.
 - **Offline:** scripted children that sleep and fail; mechanism cases per cap.
 - **Live:** RT.
 - **Docs:** a new `docs/platform/swarms.md`, `docs/platform/policy.md` (the new limits).
@@ -494,7 +501,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 
 - **Issue:** new. **Depends on:** SW-1. **Size:** S.
 - **Scope:** ADR-014 D4. Child turns take no admission slot; `max_concurrent_children`; the pool validator counts it.
-- **Accept:** saturated parents never deadlock; boot refuses a pool too small for turns plus children.
+- **Accept:** saturated parents never deadlock; nested fan-out with the child semaphore full completes without a timeout; boot refuses a pool too small for turns plus children.
 - **Offline:** concurrency tests; settings-validator tests.
 - **Live:** LOAD.
 - **Docs:** `docs/operations/deployment.md` (pool sizing), `docs/platform/swarms.md`.
@@ -503,7 +510,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 
 - **Issue:** new. **Depends on:** SW-1, DEL-4. **Size:** M.
 - **Scope:** ADR-014 D5: `reserve` and `settle` in the usage ledger, with a migration in the packaged location; partial admission by the remaining budget.
-- **Accept:** parallel children cannot together exceed a user's cap; reservations settle on success, failure and timeout.
+- **Accept:** parallel children cannot together exceed a user's cap; reservations settle on success, failure, timeout and cancellation; an orphaned reservation expires into its own period and stops lowering the budget.
 - **Offline:** ledger tests; a Postgres integration test.
 - **Live:** RT.
 - **Docs:** `docs/platform/end-user-scope.md`, `docs/platform/swarms.md`.
@@ -553,7 +560,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 
 | Layer | What it proves |
 |---|---|
-| Mechanism suite (offline, every PR) | No tool without the grant or the policy; depth exceeded; a child above its own grant; an untrusted parent with a T3 child fails the build; timeout nesting fails the build; a child timeout returns `failed/timeout`; cancellation reaches the child |
+| Mechanism suite (offline, every PR) | No tool without the grant or the policy; depth exceeded; a child above its own grant; an untrusted parent with a T3 child fails the build; timeout nesting fails the build; a child timeout returns `failed/timeout`; cancellation reaches the child and closes its open tool calls; a delegation cycle fails the build; a child's exception text stays out of the parent model; a delegate failure counts toward `max_tool_errors`; the child uses its own session |
 | Behavior capability `delegation` (live) | The model picks the right child, gives it a self-contained task, reports its result, and names a failed child |
 | Composition (live) | Orchestrator → sales-agent through the harness. Once SW-5 lands, the reference swarm scenario too |
 

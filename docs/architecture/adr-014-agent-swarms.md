@@ -44,6 +44,7 @@ The kit provides the harness, the caps and the prompt rules. It does not train a
 - **Delegate tools set it.** Each child opens its own session (ADR-006 D7), so ADR-006's delegate tools set `concurrency_safe=True`.
 - **The tool step splits in two.** `_execute_tools` runs the concurrency-safe calls of a step concurrently in a task group, bounded by D3. It runs every other call sequentially on the shared session, as today.
 - **Each call keeps its own guards.** Each concurrent call keeps its own `asyncio.timeout(tool_call_timeout_s)` and its own audit and metrics.
+- **A failing child never cancels its siblings.** Each child's task catches its own exceptions and returns them as its `failed` result (ADR-006 D7), so no exception reaches the task group. Only the turn timeout, or the parent's cancellation, cancels every child.
 - **Ordering.** Results are appended in the order the model emitted the calls, whatever order they finish in, so the transcript is deterministic.
 - **Counting.** Each delegate call counts as one tool call against `max_tool_calls`. Each failure counts toward `max_tool_errors`.
 - **Cancellation.** A turn timeout cancels every child still running. Each one closes as ADR-006 D7 describes.
@@ -58,12 +59,13 @@ The kit provides the harness, the caps and the prompt rules. It does not train a
 
 - **Where they live.** The first two are execution limits: the definition may tighten them and the deployment sets their ceiling, like the limits of #278. The third is a server setting next to `max_concurrent_turns`.
 - **Hard caps.** All three have hard caps in code.
+- **No slot is held while waiting.** A child that waits on its own delegate calls releases its `max_concurrent_children` slot for the wait, and takes a slot again before its next model step, inside its tool-call timeout. While it waits it holds neither a slot nor its step's shared session. Only running children hold slots, so nested fan-out cannot fill the semaphore with children that wait for slots. This is D4's rule for admission slots, one level down.
 
 ### D4 — Admission
 
 - **No new turn slot.** Child turns run inside the parent's admission slot and take no `TurnAdmissionLimiter` slot. Otherwise ten parents waiting on children would hold all ten slots and deadlock.
 - **What bounds them instead.** The process-wide child semaphore of D3.
-- **Pool sizing.** The pool validator becomes `pool_size + max_overflow >= max_concurrent_turns + max_concurrent_children + 2`, because each running child may hold a session while its parent's step holds one.
+- **Pool sizing.** The pool validator becomes `pool_size + max_overflow >= max_concurrent_turns + max_concurrent_children + 2`, because each running child may hold a session while its parent's step holds one. A child that waits on its own children holds no session (D3), so the count holds at every depth.
 - **Server only.** Library use has no limiter and no validator. There, only the D3 caps apply.
 
 ### D5 — Budget
@@ -73,6 +75,8 @@ The kit provides the harness, the caps and the prompt rules. It does not train a
   - **The ceiling.** Reservations are capped by the remaining per-user budget.
 - **Partial admission.** Only as many children run as the remaining budget covers. The rest return `refused/budget_reserved`.
 - **Settle at child end.** Each child's actual usage replaces its reservation when it ends, success or failure, and timed-out turns keep their lower bound.
+- **Settlement survives cancellation.** The settle write is shielded from cancellation, so a child cancelled by the turn timeout (D2) still settles.
+- **Reservations expire.** Each reservation carries an expiry: the root turn's `total_execution_timeout_s` plus a margin. A reservation still open past its expiry, left by a crash, a failed settle or a lost session, counts as usage at its estimate in the period it was made. It ages out with the cap's daily or monthly period instead of lowering the user's budget for good.
 - **What the ledger gains.** `reserve` and `settle` operations, and the cap check counts open reservations.
 - **Why.** This closes the overshoot that a ledger written only at turn end leaves open.
 - **Which caps.** They follow ADR-006 D6's decision. Under its recommendation, the root's caps cover the whole tree.
@@ -133,8 +137,8 @@ The kit provides the harness, the caps and the prompt rules. It does not train a
 
 | Phase | Scope | Proves |
 |---|---|---|
-| 1 | `concurrency_safe`, the split tool step, D3's caps and refusals, ordered results, cancellation | Offline tests with scripted children that sleep and fail; mechanism-suite cases per cap |
-| 2 | Admission inside the parent's slot, the child semaphore, the pool validator, budget reservation and settlement | Concurrency tests; ledger integration tests on Postgres; `tests/test_live_load_phase3.py` |
+| 1 | `concurrency_safe`, the split tool step, D3's caps and refusals, ordered results, cancellation | Offline tests with scripted children that sleep and fail, where the siblings of a failing child still complete; mechanism-suite cases per cap |
+| 2 | Admission inside the parent's slot, the child semaphore, the pool validator, budget reservation and settlement | Concurrency tests, including nested fan-out with the child semaphore full, which completes without a timeout; ledger integration tests on Postgres, where a cancelled child settles and an orphaned reservation expires into its own period; `tests/test_live_load_phase3.py` |
 | 3 | `swarm_id`, metrics, the reference use case (D8), the orchestrator's prompt rules, docs EN + ES | The live composition scenario of the chosen use case |
 
 The work items are in the [agent capabilities plan](../delivery/agent-capabilities-plan.md).

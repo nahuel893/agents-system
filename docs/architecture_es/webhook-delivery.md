@@ -27,7 +27,7 @@ Su downgrade es deliberadamente destructivo solo después de controles de seguri
 2. Cuando ya no hay filas incompletas, elimina `outbox_work` y `webhook_inbox`.
 3. Esa eliminación borra también el historial de trabajo completado.
 
-Ejecutar la prueba de migración solo contra una base PostgreSQL nueva y desechable. La prueba hace un downgrade y falla si falta `OUTBOX_TEST_DATABASE_URL`. Nunca apuntarla a una base de aplicación o una base de pruebas compartida:
+Ejecutar la prueba de migración solo contra una base PostgreSQL nueva y desechable. La prueba hace un downgrade y falla si falta `OUTBOX_TEST_DATABASE_URL`. Nunca apuntarla a una base de aplicación o una base de pruebas compartida. Ejecutarla desde la raíz del repositorio, porque sus rutas son relativas:
 
 ```bash
 OUTBOX_TEST_DATABASE_URL="$ISOLATED_OUTBOX_DATABASE_URL" \

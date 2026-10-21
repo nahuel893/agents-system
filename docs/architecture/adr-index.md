@@ -28,7 +28,7 @@ Each ADR has a Spanish twin with the same file name under [`docs/architecture_es
 
 - **Reserved before writing.** An issue may reserve a number before the ADR exists, as #170 did for 006 and #284 for 012. A reserved number is never reused for something else.
 - **Proposed on a branch.** 008 and 009 are taken by their open pull requests, even though their files are not on `main`.
-- **The next free number is 016.**
+- **The next free number** is one above the highest number in the table or reserved by an issue. When this index was last updated, that was 016. Add a row when you take a number, so the table stays the source.
 
 ## Conventions
 

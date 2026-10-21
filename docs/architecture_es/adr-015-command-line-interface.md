@@ -70,7 +70,7 @@ El paquete instala un comando, `agents`, con `agents-system` como alias y `pytho
 - el `Dockerfile` (líneas 39-40);
 - `docker-compose.prod.yml` (línea 66, `alembic upgrade head`);
 - el arnés en vivo (`_run_migrations(database_url, *, repo_root)`, `src/agents_system/evals/live_harness.py:564`);
-- 12 módulos de prueba (`rg -l alembic tests`);
+- 12 módulos de prueba (`rg -l alembic tests`, medido en `98aa9e8`);
 - docs en EN y ES (`docs/operations/deployment.md`, `docs/platform/audit.md`, `docs/platform/conversation-memory.md`, `docs/platform/features.md`, ADR-005 y sus gemelos).
 
 **`check` no puede reutilizar el injector tal como está.**
@@ -104,11 +104,13 @@ El paquete instala un comando, `agents`, con `agents-system` como alias y `pytho
 | 1 | Un error de runtime, un extra ausente, o un agente que no se resuelve |
 | 2 | Un error de uso |
 | 3 | `check --strict` encontró una herramienta declarada denegada |
+| 4 | El turno de `ask` terminó sin una respuesta, por errores de herramienta o por un timeout |
 | 130 | Interrumpido (Ctrl-C) |
 
 - **Cómo los asigna `main`.**
   - **1:** captura `CLIError` y `MissingExtraError` e imprime el motivo en stderr, en una línea y sin traceback.
   - **2:** un error de argparse, un comando desconocido o ningún comando.
+  - **4:** `ask` lo devuelve cuando su turno termina por errores de herramienta o por un timeout (D9).
   - **130:** captura `KeyboardInterrupt`.
 - **Por qué `check` sale con 0 ante denegaciones por defecto.** Una herramienta que queda sin grant suele ser deliberada: el despliegue o quien llama a la biblioteca la otorga. Por eso el informe muestra la denegación sin fallar. `--strict` convierte cualquier herramienta declarada denegada en la salida 3, lo que da a la CI un bloqueo.
 - **Dónde se documentan.** En `docs/platform/cli.md`.
@@ -183,7 +185,8 @@ El paquete instala un comando, `agents`, con `agents-system` como alias y `pytho
 - **Código de salida.**
   - 0 cuando el informe se muestra, herramientas denegadas incluidas;
   - 3 con `--strict`, ante cualquier herramienta declarada denegada;
-  - 1 cuando el agente no se resuelve, o cuando `--registry` o un `--grant` no se pueden cargar.
+  - 1 cuando el agente no se resuelve, o cuando `--registry` o un `--grant` no se pueden cargar;
+  - 2 ante un error de uso, como la falta del argumento del agente (D2).
 
 ### D8 — `chat`
 
@@ -208,9 +211,13 @@ El paquete instala un comando, `agents`, con `agents-system` como alias y `pytho
   - la respuesta;
   - cada llamada a herramienta, con su nombre y estado;
   - el consumo del turno;
-  - cómo terminó el turno: `answered`, `limit_reached`, `tool_errors` o `timed_out`.
+  - cómo terminó el turno, en `ended`: `answered`, `limit_reached`, `tool_errors` o `timed_out`.
 - **Flags.** Recibe los mismos flags `--model`, `--provider`, `--grant` y `--registry` que `chat`.
-- **Código de salida.** Sale con 0 siempre que el turno haya producido una respuesta, incluida una respuesta controlada de límite, y con 1 ante un error de runtime.
+- **Código de salida.** Todo final imprime una respuesta, porque el runtime cierra los límites alcanzados, los errores de herramienta y los timeouts con una respuesta controlada. El código de salida los distingue:
+  - 0 cuando `ended` es `answered` o `limit_reached`;
+  - 4 cuando `ended` es `tool_errors` o `timed_out`;
+  - 1 ante un error de runtime.
+- **Por qué 4 para errores de herramienta y timeouts.** Un arnés que solo ejecuta un comando de shell lee el código de salida, no `--json`. Una herramienta que falla o un timeout es algo que puede reintentar o informar, así que la salida 0 lo ocultaría. Una respuesta de límite es el agente deteniéndose dentro de los límites que fija su definición, así que sigue siendo 0. Agregar el código 4 es un cambio menor según el contrato de D2.
 - **Entrega.** La decisión no cambia, y la entrega el seguimiento (ítem CLI-6 del plan).
 
 ### D10 — Aplazado
@@ -229,20 +236,20 @@ El paquete instala un comando, `agents`, con `agents-system` como alias y `pytho
 - **Qué pasa al seguimiento.**
   - **Textos de ayuda de referencia (*golden*),** de modo que un cambio accidental de flag hace fallar una prueba.
   - **Pruebas de subproceso** de `agents`, `agents-system` y `python -m agents_system`, con los mismos códigos de salida y la misma separación entre stdout y stderr.
-  - **Pruebas de los códigos de salida que #317 no cubre:** 3 y 130.
+  - **Pruebas de los códigos de salida que #317 no cubre:** 3, 4 y 130, con una prueba de `ask` por cada final.
   - **`--json`** contra su esquema.
   - **Un escenario en vivo para `ask`:** un turno que necesita una herramienta, sobre el modelo de referencia.
 - **Plataformas.** Nada en la CLI es específico de un shell, así que debería funcionar en macOS y Windows, pero solo se prueba Linux, y los docs lo dicen.
 
 ### D12 — Entrega mediante #317 y un seguimiento
 
-- **#317 entrega** D1, D2 sin `--strict`, D4, D6 y D10, y parte de D7, D8 y D11.
+- **#317 entrega** D1, D2 sin `--strict` ni el código 4, D4, D6 y D10, y parte de D7, D8 y D11.
 - **Un pull request de seguimiento entrega** (ítem CLI-6 del plan):
   - D3, `--json` y sus esquemas;
   - el `--strict` de D2;
   - D5, `--env-file` y el orden de precedencia;
   - las llamadas a herramientas en stderr de D8;
-  - D9, `agents ask`;
+  - D9, `agents ask`, con el código 4 de D2;
   - las pruebas de ayuda de referencia y de subproceso de D11.
 - **CLI-3, junto con #310,** entrega el motivo del harness de D7: "not in registry" pasa de `cli/check.py` al harness.
 - **`ab823a7` queda reemplazado** por #317 y no se va a publicar.
@@ -273,6 +280,6 @@ El paquete instala un comando, `agents`, con `agents-system` como alias y `pytho
 |---|---|---|
 | #317, para #312 | Los puntos de entrada y el despacho (D1); los códigos de salida 0, 1, 2 y 130 (D2); el logging (D4); las migraciones en el paquete, con `db upgrade` y `db current` (D6); `check` con `explain_denial` (D7); `chat` y su escenario en vivo (D8); docs EN + ES, el smoke del wheel y el job de CI de migraciones | CLI-1, CLI-2, CLI-4, CLI-5, CLI-7 |
 | CLI-3, junto con #310 | "Not in registry" como motivo del harness, compartido con la advertencia de #310 (D7) | CLI-3 |
-| El seguimiento, un issue nuevo | `ask` y su escenario en vivo (D9); `--json` (D3); `--strict` (D2, D7); `--env-file` (D5); las llamadas a herramientas en stderr (D8); las pruebas de ayuda de referencia y de subproceso (D11) | CLI-6 |
+| El seguimiento, un issue nuevo | `ask`, su código de salida 4 y su escenario en vivo (D9); `--json` (D3); `--strict` (D2, D7); `--env-file` (D5); las llamadas a herramientas en stderr (D8); las pruebas de ayuda de referencia y de subproceso (D11) | CLI-6 |
 
 Los ítems de trabajo están en el [plan de capacidades de agentes](../delivery_es/agent-capabilities-plan.md).

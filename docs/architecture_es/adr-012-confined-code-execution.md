@@ -106,6 +106,7 @@ La intención de C.11 sobrevive en ambos casos: una instrucción plantada en un 
   - tiempo de CPU, memoria (espacio de direcciones), cantidad de procesos y tamaño de archivo, mediante `prlimit`;
   - límites de CPU, memoria y pids de cgroup v2 cuando el host delega un cgroup al servicio;
   - tiempo de reloj mediante el timeout de la herramienta, con el grupo de procesos terminado;
+  - uso de disco mientras una ejecución está en curso. El `/tmp` privado es un tmpfs con tope fijado por `bwrap --size`. El workspace está sobre un sistema de archivos con cuotas, como una cuota de proyecto XFS por workspace, cuyo límite duro es el tope de tamaño del workspace. Una bomba de disco se detiene en el tope, no con el disco del host lleno. Un host que no puede dar una cuota al workspace devuelve `sandbox_unavailable`, como un host sin `bwrap`;
   - tamaño del workspace, verificado tras cada ejecución, que marca el workspace como excedido de cuota y rechaza más escrituras hasta que se reduzca.
 - **Un puerto para cajas más pesadas.** La caja está detrás de un puerto, `ConfinedBox`. Un despliegue puede conectar una implementación más pesada, como gVisor o una microVM, si pasa la suite de conformidad de D7.
 - **Solo Linux.** En cualquier otro sistema operativo, y en un host Linux sin `bwrap`, las herramientas devuelven `sandbox_unavailable` y nunca recurren a ejecutar sin confinamiento.
@@ -114,6 +115,10 @@ La intención de C.11 sobrevive en ambos casos: una instrucción plantada en un 
 
 - **Uno por (id de runtime, clave del sujeto)**, bajo el directorio base de la política. El nombre del directorio es un hash del par, nunca la clave en bruto. Se crea en el primer uso, con modo `0700`.
 - **Una ejecución a la vez.** Solo una ejecución por workspace a la vez, garantizada por un lock por workspace. Dos turnos de un mismo usuario por la API no pueden intercalar escrituras.
+  - **Qué es el lock.** Un lock en proceso con clave en el nombre hasheado del workspace. Admite un proceso por directorio base de workspaces, con el servidor, su webhook worker y el purgador de retención en ese mismo proceso.
+  - **Por qué no un lock de base de datos.** Los workspaces no necesitan base de datos: la cerca es una ruta (más abajo). La admisión de turnos también es por proceso (ADR-005 §9), así que un lock por proceso no agrega ningún límite nuevo a un despliegue.
+  - **El límite.** Varios workers o réplicas que comparten un directorio base no están soportados, porque un lock en proceso no se sostiene entre ellos. Los docs lo dicen. Un lock entre procesos llega con el limitador compartido de ADR-005 §9.
+  - **La espera cuenta contra el timeout.** Una ejecución espera el lock dentro de su timeout de llamada a herramienta. Si el timeout vence antes, no se ejecuta nada y la llamada devuelve `workspace_busy`.
 - **Datos de entrada:** archivos escritos por las herramientas de archivos con alcance de workspace de ADR-013, o por código del despliegue mediante el handle de alcance del sujeto. Nunca credenciales de base de datos ni valores de entorno.
 - **Datos de salida:** la salida de la ejecución (D5), y las herramientas de archivos de ADR-013 que leen el workspace.
 - **Ciclo de vida mediante el registro de ADR-011.**
@@ -121,6 +126,7 @@ La intención de C.11 sobrevive en ambos casos: una instrucción plantada en un 
   - **Exportación.** Un archivo comprimido del directorio.
   - **Borrado.** Elimina el directorio.
   - **Registro.** El almacén de workspaces se registra como un `SubjectDataStore`, de modo que `export_subject` y `delete_subject` lo cubren.
+  - **Frente a una ejecución en curso.** La purga, la exportación y el borrado toman el mismo lock por workspace antes de tocar el directorio. Ninguno captura ni elimina un estado escrito a medias, y ninguna ejecución escribe en un directorio eliminado. Una ejecución retiene el lock como máximo durante su timeout de herramienta, porque entonces se termina su grupo de procesos. La exportación y el borrado esperan eso como máximo; el purgador salta un workspace con el lock tomado hasta su siguiente pasada.
 - **La cerca es una ruta, no la seguridad a nivel de fila.** Un workspace son archivos, no filas, así que la cerca de base de datos de ADR-011 §3 no aplica. La cerca es la caja: el proceso deriva la ruta del handle de alcance, y el modelo nunca la proporciona.
 
 ### D5 — Salida y auditoría
@@ -130,7 +136,7 @@ La intención de C.11 sobrevive en ambos casos: una instrucción plantada en un 
   - el actor y el sujeto (ADR-011 §2) y el id de runtime;
   - el SHA-256 y el tamaño del código, pero nunca el texto del código, que puede contener datos personales;
   - los límites efectivos;
-  - el resultado: código de salida, timeout, terminado por un límite o `sandbox_unavailable`;
+  - el resultado: código de salida, timeout, terminado por un límite, `workspace_busy` o `sandbox_unavailable`;
   - los bytes de salida.
 
 ### D6 — Quién lo habilita
@@ -148,7 +154,7 @@ La intención de C.11 sobrevive en ambos casos: una instrucción plantada en un 
   - un symlink que salga del workspace;
   - `ptrace`;
   - un user namespace anidado;
-  - bombas de fork, de memoria y de disco;
+  - bombas de fork y de memoria, y bombas de disco en el workspace y en `/tmp`;
   - imprimir el entorno;
   - un timeout que debe terminar todo el grupo de procesos.
 - **Cada intento tiene un resultado esperado.** Bloqueado, o contenido dentro de los límites, y la suite lo verifica.
@@ -160,6 +166,8 @@ La intención de C.11 sobrevive en ambos casos: una instrucción plantada en un 
 - El kit asume una funcionalidad solo Linux con una frontera de seguridad que mantener. Cada cambio del sandbox ejecuta la suite de conformidad.
 - Los workspaces cuentan como datos por usuario: todo despliegue que los habilite tiene su retención, exportación y borrado.
 - Bajo la Opción B, el abuso de recursos por parte de un atacante que controla una conversación queda acotado, no impedido.
+- Los workspaces admiten un proceso por directorio base. Varios workers o réplicas necesitan antes un lock entre procesos.
+- El workspace necesita un sistema de archivos con cuotas. Un host sin él no puede habilitar las herramientas.
 
 ## Alternativas consideradas
 
@@ -172,8 +180,8 @@ La intención de C.11 sobrevive en ambos casos: una instrucción plantada en un 
 
 | Fase | Alcance | Demuestra |
 |---|---|---|
-| 1 | #286 y #244 en el sandbox compartido; seccomp; límites de cgroup y `prlimit`; el puerto `ConfinedBox`; la suite de conformidad | La suite de conformidad, offline donde exista `bwrap` |
-| 2 | Workspaces por sujeto: el almacén, el lock, retención, exportación y borrado mediante el registro | Pruebas del registro: dos sujetos, borrado y exportación |
+| 1 | #286 y #244 en el sandbox compartido; seccomp; límites de cgroup, de `prlimit` y de disco durante la ejecución; el puerto `ConfinedBox`; la suite de conformidad | La suite de conformidad, offline donde exista `bwrap` |
+| 2 | Workspaces por sujeto: el almacén, el lock, retención, exportación y borrado mediante el registro | Pruebas del registro: dos sujetos, borrado y exportación. Pruebas del lock: dos ejecuciones sobre un mismo workspace se serializan; una espera del lock que supera el timeout de la herramienta devuelve `workspace_busy`; la exportación y el borrado durante una ejecución la esperan, y el purgador salta el workspace |
 | 3 | `run_python`, `run_shell`, la familia `Confined`, la regla de D2, el evento de auditoría `confined_run`, la salida como datos no confiables | Casos de la suite de mecanismo; escenarios en vivo bajo las capacidades existentes de ADR-010 "Comandos y su salida" y "Resistencia a entrada no confiable" |
 | 4 | Opcional, si el responsable lo quiere: un punto de control de aprobación para agentes `untrusted_input` | Su propio ítem de ADR |
 

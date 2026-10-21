@@ -135,7 +135,13 @@ Delegation keys on these two. It does not need #23.
 
 - **Offline:**
   - two-agent tests with scripted models: the tool appears only with policy and grant, and the handoff caps, the untrusted wrapping, the subject propagation and the `agent` actor all hold;
-  - mechanism-suite cases (`tests/test_mechanism_suite.py`) for each guard: depth exceeded, missing grant, child above its own grant (Option B), an untrusted parent with a T3 child failing the build, timeout nesting failing the build, and a child timeout returning `failed/timeout`.
+  - mechanism-suite cases (`tests/test_mechanism_suite.py`) for each guard: depth exceeded, missing grant, child above its own grant (Option B), an untrusted parent with a T3 child failing the build, timeout nesting failing the build, and a child timeout returning `failed/timeout`;
+  - mechanism-suite cases for the D2 and D7 guarantees, each with an observable assertion:
+    - a delegation cycle fails the build, naming both agents;
+    - cancelling the parent turn, or tripping its tool-call timeout, cancels the child, and the child's open tool calls are closed;
+    - a child that raises returns `failed/error`, and its exception text is absent from the parent's model input but present in the log and the audit;
+    - a delegate failure counts toward the parent's `max_tool_errors`;
+    - the child's database session is its own, never the parent's per-step session.
 - **Live:**
   - a `delegation` behavior capability in ADR-010's suite: a fixture parent with two fixture children on the reference backends. The model must pick the right child, give it a self-contained task, report the child's result, and say so when a child failed;
   - a composition scenario, orchestrator → sales-agent, on the reference model through `tests/test_live_eval_composition.py`;

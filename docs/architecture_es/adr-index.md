@@ -22,13 +22,13 @@ Todos los ADR de este repositorio, con su estado y el lugar donde se sigue su de
 | 014 | Enjambres de agentes | Propuesto | aún no hay | [adr-014](adr-014-agent-swarms.md) |
 | 015 | La interfaz de línea de comandos | Propuesto | #312 | [adr-015](adr-015-command-line-interface.md) |
 
-Cada ADR tiene un gemelo en español con el mismo nombre de archivo bajo [`docs/architecture_es/`](../architecture_es/).
+Cada ADR tiene un gemelo en inglés con el mismo nombre de archivo bajo [`docs/architecture/`](../architecture/).
 
 ## Números
 
 - **Reservados antes de escribir.** Un issue puede reservar un número antes de que exista el ADR, como #170 hizo con el 006 y #284 con el 012. Un número reservado nunca se reutiliza para otra cosa.
 - **Propuestos en una rama.** El 008 y el 009 están tomados por sus pull requests abiertos, aunque sus archivos no estén en `main`.
-- **El siguiente número libre es el 016.**
+- **El siguiente número libre** es uno más que el número más alto de la tabla o reservado por un issue. Cuando este índice se actualizó por última vez, era el 016. Al tomar un número, agregar su fila, para que la tabla siga siendo la fuente.
 
 ## Convenciones
 
