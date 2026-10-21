@@ -141,6 +141,8 @@ puede coexistir con el paquete `agent/` ya existente.
 
 ### D7 — `examples/demo/app.py`, no un punto de entrada empaquetado
 
+> **Enmendado por ADR-015 (Propuesto):** el paquete incorpora un punto de entrada empaquetado, el comando `agents` (alias `agents-system`, y `python -m agents_system`); la demo en sí sigue siendo un script simple. Ver [ADR-015 — La interfaz de línea de comandos](adr-015-command-line-interface.md).
+
 > **Enmendado por ADR-010:** la demo pasa a registrar agentes de referencia de
 > `examples/agents/` con `create_app(agents=...)`, no un nombre de rol
 > predefinido. Ver [ADR-010 — Evals por capacidad, con los roles predefinidos como agentes de referencia](adr-010-capability-evals-and-reference-agents.md).

@@ -37,6 +37,8 @@ Un agente desplegado atiende a muchos usuarios finales con un único runtime en 
 
 ### 1. Sujeto del turno
 
+> **Enmendado por ADR-006 (Propuesto):** el conjunto cerrado de tipos de actor incorpora `agent` (id: el id de runtime del padre que delega), y el turno de un hijo delegado se ejecuta con el sujeto del turno de su padre. Ver [ADR-006 — Delegación entre agentes](adr-006-agent-delegation.md).
+
 - **Dos tipos inmutables en el núcleo.** `TurnSubject` nombra al usuario final para quien es el turno: una `key` (la clave de aislamiento, `participant:<id>`), más el `channel` y la `address` normalizada sobre los que se resolvió, que se guardan solo para la entrega y la auditoría. `TurnActor` nombra a quien inició el turno: un `kind` de un conjunto cerrado (`channel`, `api`, `operator`, `scheduler`, `library`) y un `id`.
 - **Indexado por participante, no por dirección** (pregunta abierta 1). Una dirección puede reasignarse a otra persona, y el directorio del despliegue ya decide, por canal, a qué identidad pertenece una dirección (`participants.py:93-95`). El contrato del directorio suma una regla: un `Participant.id` es único entre todos los canales que el directorio atiende, y dos canales comparten un sujeto solo cuando el directorio devuelve el mismo id.
 - **Cómo lo fija cada tipo de turno:**
@@ -56,12 +58,16 @@ Un agente desplegado atiende a muchos usuarios finales con un único runtime en 
 
 ### 2. Actor y sujeto en la auditoría
 
+> **Enmendado por ADR-006 (Propuesto):** los eventos de auditoría y los registros de consumo de una delegación también llevan `delegation_id`, `parent_runtime_id` y la profundidad. Ver [ADR-006 — Delegación entre agentes](adr-006-agent-delegation.md).
+
 - Cada evento de auditoría de un turno lleva ambos: `actor` como `<kind>:<id>`, en la columna que ya existe y hoy siempre es `None`, y una nueva columna `subject`, nullable, con la clave del sujeto, agregada por una migración de Alembic. La dirección nunca va en una columna; dentro de un payload la trata el redactor existente (`audit/recorder.py:85-94`).
 - Cada registro de consumo (parte 5) lleva el id del runtime, la clave del sujeto y el actor.
 - Las métricas suman una etiqueta acotada `actor_kind` y nunca una etiqueta de sujeto (pregunta abierta 4). Una serie por usuario es cardinalidad no acotada, y pondría identificadores personales en un endpoint de scraping. Las cifras por usuario salen de la API de consulta del almacén de consumo.
 - Los logs del turno llevan la clave del sujeto y el actor, como hoy llevan `session_id` (`graph.py:1416-1418`).
 
 ### 3. Aislamiento de los datos por usuario
+
+> **Enmendado por ADR-012 (Propuesto):** los workspaces por sujeto son archivos, no filas; se indexan por (id de runtime, clave del sujeto) como todo almacén por usuario, pero los cerca la caja confinada y una ruta que el modelo nunca proporciona, no la seguridad a nivel de fila. Ver [ADR-012 — Ejecución de código confinada](adr-012-confined-code-execution.md).
 
 - Toda tabla por usuario (hechos, consumo, tareas programadas, la cola proactiva) tiene una clave primaria que empieza por (`runtime_id`, `subject_key`). La acota el id del runtime, no el nombre del agente, porque dos despliegues de un mismo agente atienden a personas distintas.
 - **Una herramienta nunca tiene una clave.** Recibe el handle `scope` de la parte 1, cuyos métodos no reciben ningún argumento de sujeto ni de runtime: el handle aporta ambos. Las lecturas entre sujetos existen solo en la API de operador (parte 6), nunca en una herramienta.
@@ -79,6 +85,8 @@ Un agente desplegado atiende a muchos usuarios finales con un único runtime en 
 
 ### 5. Presupuestos y autorización de acciones salientes
 
+> **Enmendado por ADR-006 y ADR-014 (Propuesto):** el consumo de un hijo delegado se registra bajo su propio id de runtime y, según la recomendación de ADR-006, también cuenta contra los topes del agente raíz; un enjambre reserva presupuesto antes de abrirse en abanico y liquida a cada hijo al terminar. Ver [ADR-006 — Delegación entre agentes](adr-006-agent-delegation.md) y [ADR-014 — Enjambres de agentes](adr-014-agent-swarms.md).
+
 - **Los fija el despliegue.** Los topes por usuario (diarios y mensuales, en USD o en tokens) los fija quien despliega, por id de runtime, mediante un nuevo argumento `create_app(budgets=...)` o una variable `USER_BUDGETS` con la forma de `DEPLOY_GRANTS`; quien usa la biblioteca los pasa a `AgentRuntime`. Una definición de agente no puede subirlos (pregunta abierta 6).
 - **Se verifican antes de cada llamada al modelo.** `run_turn_with_usage` verifica el tope del sujeto antes de ejecutar el grafo, y rechaza un turno que lo supera sin ninguna llamada al modelo, con un mensaje configurable para el usuario, un evento de auditoría `budget_refused` y un `TurnResult` que indica el rechazo. `_call_model` vuelve a verificar antes de cada llamada posterior del mismo turno, así que un bucle de herramientas se excede como mucho en una llamada. Los turnos entrantes de una conversación ya corren de a uno (`outbox.py:211-223`), lo que acota el exceso concurrente en los canales.
 - **Se registran en el punto de paso existente.** El consumo se registra donde se calcula el precio del turno (`graph.py:1414-1434`), incluida la cota inferior de un turno que agotó su tiempo. Un turno sobre un modelo sin precio se cuenta en tokens y se marca, nunca se le asigna un precio estimado; un tope en USD sobre un runtime cuyo modelo no tiene precio falla al arrancar.
@@ -87,6 +95,8 @@ Un agente desplegado atiende a muchos usuarios finales con un único runtime en 
 - **Bajo permisos de despliegue.** Los envíos proactivos requieren un nuevo `send:proactive` y la creación de tareas programadas un nuevo `write:schedule`, ambos T2, registrados junto a `send:message` y `send:escalation` (`src/agents_system/permissions/builtins.py:141-142`). `send:proactive` es hermano de `send:message`, no descendiente, así que un permiso `send:message` existente nunca lo cubre (ADR-003 R3). Por ser T2, ambos se revalidan en el momento de la llamada (ADR-002 C.10), y ambos requieren una entrada en `DEPLOY_GRANTS` (ADR-003, decisión resuelta 5). El agente los adopta con campos tipados; quien despliega otorga los permisos.
 
 ### 6. Retención, exportación y borrado por usuario
+
+> **Enmendado por ADR-012 (Propuesto):** el almacén de workspaces por sujeto se registra como un `SubjectDataStore`, de modo que la retención, `export_subject` y `delete_subject` cubren los workspaces. Ver [ADR-012 — Ejecución de código confinada](adr-012-confined-code-execution.md).
 
 - **Una política.** Cada almacén por usuario tiene su configuración de retención, en segundos o `never`, interpretada como `CHECKPOINTER_RETENTION_S`, y un único purgador las aplica todas, con la forma de `CheckpointPurger` (`checkpointer.py:395`). Las tareas programadas terminan cuando se borran o cuando se borra a su dueño.
 - **Un registro.** Cada almacén implementa `SubjectDataStore` (`export(subject)`, `delete(subject)`) y lo registra. Una prueba falla cuando una tabla con columna `subject_key` no tiene almacén registrado, así que no se puede olvidar un almacén nuevo.

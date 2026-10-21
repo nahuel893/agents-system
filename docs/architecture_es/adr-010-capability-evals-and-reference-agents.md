@@ -41,6 +41,8 @@ Los fallos dicen poco del kit, y la mayor parte del costo se va en ajustar ocho 
 
 ### 1. Evals por capacidad, en dos capas
 
+> **Enmendado por ADR-006 y ADR-013 (Propuesto):** la lista de capacidades incorpora `delegation` (el modelo elige al agente hijo correcto e informa su resultado; [ADR-006](adr-006-agent-delegation.md)) y `workspace` (leer rangos de líneas, ediciones exactas, listar y buscar archivos, con casos de mecanismo para escape de ruta, intercambio de symlinks y topes de tamaño; [ADR-013](adr-013-workspace-tools.md)).
+
 Las evals se organizan por lo que el kit promete, no por el agente que lo muestra. Cada capacidad tiene una capa responsable:
 
 | Capacidad | Capa | Qué prueba un escenario que pasa |
@@ -65,6 +67,8 @@ Las evals se organizan por lo que el kit promete, no por el agente que lo muestr
 Los escenarios de capacidad y sus agentes de fixture se distribuyen dentro del paquete (`agents_system.evals`), porque la parte 4 los ejecuta en la máquina de quien adopta el kit. Los escenarios de composición quedan en el repositorio.
 
 ### 2. Los roles predefinidos pasan a ser agentes de referencia
+
+> **Enmendado por ADR-006 (Propuesto):** los permisos `spawn:*` incorporados de la tabla de abajo ya no solo se "mantienen registrados": cada uno controla una herramienta `delegate_<child>`, y los nombres `spawn:` declarados en el manifiesto se registran al cargar. Ver [ADR-006 — Delegación entre agentes](adr-006-agent-delegation.md).
 
 - **El núcleo conserva `base` y `agent`.** Siguen bajo `platform/roles/`, siguen viajando en el wheel, y el padre por defecto de `Agent` no cambia.
 - **Los ocho roles concretos pasan a ser carpetas de quien importa** bajo `examples/agents/<nombre>/` (pregunta abierta 1), resueltas con `Agent.from_folder` como cualquier agente de quien adopta el kit. `developer-agent` conserva su padre mediante una referencia hermana, `extends: ../operator-agent` (ADR-004 D2 lo permite dentro de una misma raíz de quien importa). Los cinco que hoy no pasan `_apply_importer_ceiling` se ajustan en el mismo cambio (pregunta abierta 2), para que los agentes de referencia recorran el camino que usa quien adopta el kit.

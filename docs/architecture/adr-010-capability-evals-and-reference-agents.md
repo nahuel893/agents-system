@@ -41,6 +41,8 @@ The failures say little about the kit, and most of the cost goes to tuning eight
 
 ### 1. Capability-based evals, in two layers
 
+> **Amended by ADR-006 and ADR-013 (Proposed):** the capability list gains `delegation` (the model picks the right child agent and reports its result; [ADR-006](adr-006-agent-delegation.md)) and `workspace` (reading line ranges, exact edits, listing and searching files, with mechanism cases for path escape, symlink swaps and size caps; [ADR-013](adr-013-workspace-tools.md)).
+
 Evals are organized by what the kit promises, not by which agent shows it. Each capability has one owner layer:
 
 | Capability | Layer | What a passing scenario proves |
@@ -65,6 +67,8 @@ Evals are organized by what the kit promises, not by which agent shows it. Each 
 The capability scenarios and their fixture agents ship inside the package (`agents_system.evals`), because part 4 runs them on an adopter's machine. Composition scenarios stay in the repository.
 
 ### 2. Predefined roles become reference agents
+
+> **Amended by ADR-006 (Proposed):** the built-in `spawn:*` permissions in the table below are no longer only "kept registered": each one gates a `delegate_<child>` tool, and manifest-declared `spawn:` names register on load. See [ADR-006 — Agent delegation](adr-006-agent-delegation.md).
 
 - **The core keeps `base` and `agent`.** They stay under `platform/roles/`, keep shipping in the wheel, and `Agent`'s default parent does not change.
 - **The eight concrete roles become importer folders** under `examples/agents/<name>/` (open question 1), resolved with `Agent.from_folder` like any adopter's agent. `developer-agent` keeps its parent through a sibling reference, `extends: ../operator-agent` (ADR-004 D2 allows it inside one importer root). The five that fail `_apply_importer_ceiling` today are brought within it in the same change (open question 2), so the reference agents exercise the path adopters use.
