@@ -63,6 +63,10 @@ Four read-only explorers mapped the ground. Their key findings:
 - [x] T2 — EN: ADR-006, 012, 013, 014 and 015, the amendment notes, the G.4 fix, the ADR index and the delivery plan (route: delegated writer on Opus; trigger: 2+ non-trivial files, design work).
 - [x] T3 — ES twins of every file T2 created or changed (route: delegated writer on Sonnet; trigger: 2+ non-trivial files, translation).
 - [ ] T4 — Structural readback, forbidden-terms scan, link check, commit, PR left open for the owner (route: inline).
+- [x] T5 — Align ADR-015 and Wave 1 with PR #317, the cloud CLI for #312 (route: delegated writer on Opus; trigger: 2+ non-trivial files, EN + ES). The owner approved this on 2026-10-20 ("Si hacelo"):
+  - D1, D2 (with a `--strict` flag) and D4 follow what the PR built.
+  - `--json`, `ask` and `--env-file` move to a follow-up PR.
+  - ADR-005 gets an amendment note for the migration path.
 
 ## Acceptance criteria
 
@@ -104,4 +108,19 @@ Four read-only explorers mapped the ground. Their key findings:
   - **Parent readback:**
     - forbidden-terms scan exit 1 (clean) over `docs` and `odd`;
     - no new absolute paths. The only pre-existing ones are in `odd/tasks/durable-webhook-delivery.md`, which this task does not touch.
+    - `pytest -k 'doc or adr or feature or twin or stale or link'`: 144 passed.
+- 2026-10-20: T5 done.
+  - **ADR-015 (EN + ES):**
+    - D1, D2 and D4 now describe what PR #317 built. The exit codes are 0/1/2/130, plus 3 from `check --strict`. Logs go to stderr at ERROR, and `-v` gives DEBUG.
+    - D3, D5 and D9, plus D8's stderr tool calls and D11's golden and subprocess tests, move to CLI-6, the follow-up.
+    - D12 now records how the work is delivered: #317, then CLI-3 with #310, then CLI-6.
+  - **ADR-005 §4** gets an amendment note for the packaged migration path.
+  - **Plan Wave 1:**
+    - CLI-1 is now the merge gate for #317. It requires the live CLI chat scenario, plus the APP and RT sets.
+    - Each CLI item has a status line.
+    - CLI-6 is the follow-up.
+  - **Checks:**
+    - forbidden-terms scan exit 1 (clean);
+    - no `/home/` paths;
+    - heading parity: ADR-015 20/20 and the plan 48/48;
     - `pytest -k 'doc or adr or feature or twin or stale or link'`: 144 passed.

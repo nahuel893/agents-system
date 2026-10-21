@@ -116,6 +116,8 @@ puntos de extensión ya existentes de `_effective_limits`/
 
 ### 4. Gobernanza de datos
 
+> **Enmendado por ADR-015 (Propuesto):** las migraciones pasan al paquete, así que la revisión citada abajo, `alembic/versions/001_add_audit_event.py`, pasa a ser `src/agents_system/migrations/versions/001_add_audit_event.py` (ADR-015 D6). Ver [ADR-015 — La interfaz de línea de comandos](adr-015-command-line-interface.md).
+
 **Qué existe:** `Redactor` siempre elimina teléfonos y emails de los
 payloads de auditoría, y redacta `message`/`body`/`text` salvo que
 `audit_policy.capture_tool_input` esté activo (`audit/redactor.py:24-45`).

@@ -1,6 +1,6 @@
 # Agent capabilities plan — CLI, sub-agents, swarms and basic tools
 
-Status: proposed, 2026-10-18. Starts once the owner accepts the ADRs it builds on.
+Status: proposed, 2026-10-18. Starts once the owner accepts the ADRs it builds on. Revised 2026-10-20: Wave 1 follows #317, the pull request that builds the CLI for #312.
 
 This plan covers how four features get built: a CLI, sub-agents, swarms and basic tools. It sets their order, their slices, and what "done" means for each slice.
 
@@ -63,14 +63,14 @@ This plan covers how four features get built: a CLI, sub-agents, swarms and basi
 
 ## Current state, measured
 
-Verified against the code on `main` at `98aa9e8`, not from memory.
+Verified against the code on `main` at `98aa9e8`, not from memory. The CLI rows also say what #317, open, changes.
 
 | Property | State | Where |
 |---|---|---|
-| CLI | **None on `main`.** No `[project.scripts]`, no `__main__.py`. T1 (`serve`) exists on the unpushed `feat/312-cli` branch, commit `ab823a7` | `pyproject.toml` |
-| Logging outside the server | **structlog's default, to stdout.** `setup_logging()` is called only by the served app | `observability/logging.py:16`, `main.py:1852` |
-| Migrations | **Repository root only, not in the wheel** | `alembic.ini:8`; `Dockerfile:39-40`; `docker-compose.prod.yml:66`; `evals/live_harness.py:564`; 12 test modules |
-| Explaining a tool surface | **Partial.** Denials come back as `(name, reason)`, but an unknown tool raises | `harness/injector.py:155`, `:191` |
+| CLI | **None on `main`.** No `[project.scripts]`, no `__main__.py`. #317 adds `agents` with `check`, `chat`, `serve`, `db upgrade` and `db current` | `pyproject.toml`; on #317, `src/agents_system/cli/` |
+| Logging outside the server | **structlog's default, to stdout.** `setup_logging()` is called only by the served app. #317's CLI sends logs to stderr at ERROR; the library default is unchanged | `observability/logging.py:16`, `main.py:1852`; on #317, `cli/_common.py` |
+| Migrations | **Repository root only, not in the wheel.** #317 moves them into the package | `alembic.ini:8`; `Dockerfile:39-40`; `docker-compose.prod.yml:66`; `evals/live_harness.py:564`; 12 test modules; on #317, `src/agents_system/migrations/versions/` |
+| Explaining a tool surface | **Partial.** Denials come back as `(name, reason)`, but an unknown tool raises. #317 adds `explain_denial` for registered tools | `harness/injector.py:155`, `:191` |
 | Streaming | **None.** `stream: true` gets HTTP 400 | `integration/openai_adapter.py:258-259` (#314) |
 | Delegation | **Declared only.** The policy and depth are parsed and never read | `agent/spec.py:281`; `harness/loader.py:178`; `agent/graph.py:113-114` |
 | `spawn:*` | **A T2 family with three wire names and no consumer** | `permissions/builtins.py:49`, `:152-154` |
@@ -144,20 +144,21 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 
 ### Wave 1 — CLI and streaming
 
-#### CLI-1 — Re-check T1 against ADR-015
+#### CLI-1 — Merge #317
 
-- **Issue:** #312 (T1, branch `feat/312-cli`). **Depends on:** ADR-015 accepted. **Size:** S.
-- **Scope:** the exit codes of D2; logs to stderr at WARNING, with `-v` and `-vv` (D4); stdout carries results only (D3); a shared `--json` helper. Rebase onto `main` first; the branch starts from `cc6ddb0`.
-- **Accept:**
-  - `agents`, `agents-system` and `python -m agents_system` behave the same;
-  - each exit code is tested;
-  - `agents serve --help` writes nothing but help to stdout.
-- **Offline:** `tests/test_cli.py` through `main([...])`; subprocess tests of the three entry points; golden help text.
-- **Live:** Exempt. It is a launcher, and no row applies.
-- **Docs:** `docs/platform/cli.md` (it exists on the branch): the exit codes, logging and output rules.
+- **Status:** open. #317 is built; its live scenario has not run on a real model yet.
+- **Issue:** #312, through #317. **Depends on:** ADR-015 accepted. **Size:** already built.
+- **Scope:** review and merge #317. It delivers CLI-2, CLI-4 except `--json` and `--strict`, CLI-5 except tool calls on stderr, CLI-7, and part of CLI-3. The old local commit `ab823a7` is superseded and will not be pushed.
+- **Gate:**
+  - `tests/test_live_cli_chat.py` passes on the reference model, with the observed result in the PR body;
+  - the PR body meets AGENTS.md's definition of done. That includes the live sets for what #317 touches beyond the CLI: APP, because the served app's reference registry moves to `connectors/reference_registry.py` and the live harness migrates through the new path, and RT, because the injector gains `explain_denial`.
+- **Offline:** what #317 ships: `tests/test_cli.py` through `main([...])`, `tests/test_harness_injector.py`, `tests/test_cli_db_integration.py` in the `cli-db-migration` CI job, and the wheel smoke.
+- **Live:** `tests/test_live_cli_chat.py`, plus APP and RT as above.
+- **Docs:** shipped in #317 (see CLI-7).
 
 #### CLI-2 — Migrations in the package; `agents db upgrade` and `agents db current`
 
+- **Status:** delivered by #317; it lands with CLI-1.
 - **Issue:** #312 (T2). **Depends on:** CLI-1. **Size:** M. The moved revisions are renames.
 - **Scope:** ADR-015 D6. Move `alembic/` to `src/agents_system/migrations/`. Point the root `alembic.ini` at it. Add `db upgrade` and `db current`, with `--database-url`. Update `Dockerfile:39-40`, `docker-compose.prod.yml:66`, `evals/live_harness.py:564`, every test that names `alembic/`, and the EN and ES docs that do.
 - **Accept:**
@@ -171,8 +172,9 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 
 #### CLI-3 — One public function explains a tool surface
 
-- **Issue:** #310 (the function and its warning); #312 T3 consumes it. **Depends on:** ADR-015 accepted. **Size:** M.
-- **Scope:** ADR-015 D7. `explain_tool_surface(definition, registry, granted)` in the harness, with one decision per declared tool:
+- **Status:** partly delivered by #317. `injector.explain_denial` exists; "not in registry" in the harness is left.
+- **Issue:** #310 (the function and its warning); #312 consumes it. **Depends on:** ADR-015 accepted, CLI-1. **Size:** M.
+- **Scope:** ADR-015 D7. `explain_tool_surface(definition, registry, granted)` in the harness, built on #317's `explain_denial`, with one decision per declared tool:
   - each reason enumerated, "not in registry" included;
   - `resolve_tool_surface` reimplemented on top of it;
   - #310's warning uses the same reasons.
@@ -186,6 +188,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 
 #### CLI-4 — `agents check`
 
+- **Status:** delivered by #317, except `--json` and `--strict`, which move to CLI-6.
 - **Issue:** #312 (T3). **Depends on:** CLI-1, CLI-3. **Size:** M.
 - **Scope:** ADR-015 D7. Resolve a folder or a name, and print:
   - the `extends` chain;
@@ -194,43 +197,72 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
   - limits;
   - the memory policy.
 
-  Flags: `--grant` and `--registry`. Output: `--json` (`agents-system.check/v1`). Exit code 3 on any denial or an unresolved agent.
-- **Accept:** output for an equipped tool and for each denial reason; the JSON validates against its schema; exit codes 0, 2 and 3 are tested.
-- **Offline:** unit tests and golden output; a subprocess run on a reference agent.
+  Flags: `--grant` and `--registry`; `--strict` and `--json` (`agents-system.check/v1`) with CLI-6. Exit codes: 0 when the report renders, denials included; 3 with `--strict` on any denial; 1 for an unresolved agent.
+- **Accept:** output for an equipped tool and for each denial reason; exit codes 0, 1 and 2 are tested (#317); exit code 3 and the JSON schema are tested with CLI-6.
+- **Offline:** unit tests through `main([...])`; the wheel smoke runs `agents check` on a copy of the reference `sales-agent`.
 - **Live:** Exempt. It is a read-only command over CLI-3, and no row applies.
 - **Docs:** `docs/platform/cli.md`.
 
 #### CLI-5 — `agents chat`
 
+- **Status:** delivered by #317, except tool calls on stderr, which move to CLI-6.
 - **Issue:** #312 (T4). **Depends on:** CLI-1. **Size:** M.
 - **Scope:** ADR-015 D8.
-  - **The loop:** an interactive loop that keeps the full history, shows tool calls on stderr and prints the reply's text.
-  - **Flags:** `--model`, `--provider`, `--grant` and `--registry`.
-  - **Shared code:** `_extract_assistant_text` (`openai_adapter.py:191`) moves to a shared module.
+  - **The loop:** an interactive loop that keeps the full history, shows tool calls on stderr and prints the reply's text. #317 shows the tool calls on stdout.
+  - **Flags:** `--provider`, `--model`, `--grant` and `--registry`.
+  - **The model:** `--provider`, then the agent's declared model, then `ADAPTER_PROVIDER`.
+  - **The reply's text:** LangChain's `AIMessage.text`. The adapter's `_extract_assistant_text` stays where it is.
 - **Accept:** a scripted model's history is kept across turns, tool calls included; the reply is printed as text.
-- **Offline:** a scripted model in the `ToolAwareFakeModel` shape; `exit` and end-of-file.
+- **Offline:** a scripted model; `exit`, `quit` and end-of-file.
+- **Live:** `tests/test_live_cli_chat.py`, where `agents chat` answers one turn that needs a tool on the reference model. It runs as CLI-1's gate.
+- **Docs:** `docs/platform/cli.md` (#317). The "Command line" row of the live-coverage matrix is left for CLI-6.
+
+#### CLI-6 — The CLI follow-up
+
+- **Status:** not started.
+- **Issue:** new. **Depends on:** CLI-1. **Size:** M.
+- **Scope:** what #317 leaves of ADR-015.
+  - `agents ask` (D9): one stateless turn; the reply on stdout; the same flags as `chat`.
+  - `--json` for `check` and `ask` (D3), with the schemas `agents-system.check/v1` and `agents-system.ask/v1`. The `ask` document holds the reply, the tool calls, the usage and how the turn ended.
+  - `check --strict` (D2, D7): exit 3 on any denied declared tool.
+  - `--env-file` (D5). `chat`'s direct read of `.env` goes through the same precedence order.
+  - Tool calls and their results on stderr in `chat` (D8).
+  - Golden help tests, and subprocess tests of `agents`, `agents-system` and `python -m agents_system` (D11).
+- **Accept:**
+  - `ask` exits 0 on a reply, including a controlled limit reply, and 1 on a runtime error;
+  - both JSON documents validate against their schemas;
+  - `check --strict` exits 3 on a denial, and plain `check` still exits 0;
+  - `--env-file` replaces the implicit `.env`, and no output prints a secret;
+  - `chat`'s stdout carries no tool call;
+  - the three entry points give the same exit codes and the same stdout and stderr split, 3 and 130 included.
+- **Offline:** a scripted model; schema tests; golden help texts; subprocess tests of the three entry points.
 - **Live:**
-  - a new `tests/test_live_cli.py`, where `agents chat` answers one turn that needs a tool on the reference model;
-  - APP, because the adapter's text extraction moves.
-- **Docs:** `docs/platform/cli.md`; the coverage section of `docs/platform/live-eval.md`.
-
-#### CLI-6 — `agents ask`
-
-- **Issue:** new. **Depends on:** CLI-5. **Size:** S.
-- **Scope:** ADR-015 D9. One stateless turn. The reply on stdout, or `--json` (`agents-system.ask/v1`): the reply, the tool calls, the usage and how the turn ended. The same flags as `chat`.
-- **Accept:** exit 0 on a reply, including a controlled limit reply, and 1 on a runtime error; the JSON validates against its schema.
-- **Offline:** a scripted model; schema tests; a subprocess run.
-- **Live:** `tests/test_live_cli.py::ask`, one turn that needs a tool.
-- **Docs:** `docs/platform/cli.md`, with a section on calling an agent from a harness.
+  - an `ask` scenario: one turn that needs a tool, on the reference model;
+  - a re-run of `tests/test_live_cli_chat.py`, because `chat`'s output streams change. The test reads tool calls from stdout today, so it moves to stderr too.
+- **Docs:** `docs/platform/cli.md` EN + ES: the exit codes, `ask` with a section on calling an agent from a harness, `--json`, `--strict` and `--env-file`. The "Command line" row in `docs/platform/features.md` EN + ES. The "Command line" row of the live-coverage matrix in `docs/platform/live-eval.md` EN + ES.
 
 #### CLI-7 — CLI docs and the wheel smoke
 
+- **Status:** delivered by #317, except the live-coverage row, which moves to CLI-6.
+  - **Delivered:**
+    - the wheel smoke runs `agents --help`, `agents-system --help` and `agents check` on a copy of the reference `sales-agent` from outside the repository, and checks that the wheel carries every migration;
+    - with `SMOKE_DATABASE_URL` set, the smoke also runs `agents db upgrade` and `agents db current` on a throwaway database;
+    - the `cli-db-migration` CI job runs `python -m agents_system db upgrade` on an empty database from outside the checkout;
+    - the README names the commands;
+    - `docs/platform/cli.md` exists in EN and ES;
+    - the "Command line" features row is added and the "Migrations" row updated, in EN and ES;
+    - `docs/platform/library-usage.md` points to the CLI, in EN and ES.
+  - **Left:**
+    - the "Command line" row of the live-coverage matrix in `docs/platform/live-eval.md`;
+    - the CLI page's sections for what CLI-6 adds.
+
+    Both move to CLI-6. No CI job runs the wheel smoke; it stays a release-gate script.
 - **Issue:** #312 (T5). **Depends on:** CLI-2, CLI-4. **Size:** S.
 - **Scope:** `scripts/smoke-installed-wheel.sh` runs `agents --help` and `agents check` on a reference agent from outside the repository. The README quickstart names the commands.
 - **Accept:** the smoke passes from a built wheel.
 - **Offline:** the smoke script.
 - **Live:** Exempt (docs and CI).
-- **Docs:** README, `docs/platform/cli.md`, the features row "Command-line interface".
+- **Docs:** README, `docs/platform/cli.md`, the features row "Command line".
 
 #### SSE-1 — Stream chat completions over SSE
 
@@ -510,12 +542,12 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 **The CLI is properly tested when:**
 
 - every subcommand runs through `main([...])` with each exit code asserted;
-- the three entry points run as subprocesses;
-- help texts are golden;
-- `--json` output validates against versioned schemas;
-- the wheel smoke runs `agents check` outside the repository;
-- `db upgrade` migrates an empty database from the wheel;
-- `tests/test_live_cli.py` runs one `chat` turn and one `ask` turn that need a tool on the reference model.
+- the three entry points run as subprocesses (CLI-6);
+- help texts are golden (CLI-6);
+- `--json` output validates against versioned schemas (CLI-6);
+- the wheel smoke runs `agents check` outside the repository (#317);
+- `db upgrade` migrates an empty database from the wheel (#317, when the smoke runs with `SMOKE_DATABASE_URL`);
+- `tests/test_live_cli_chat.py` runs one `chat` turn (#317), and an `ask` scenario runs one `ask` turn (CLI-6); both turns need a tool and run on the reference model.
 
 **Sub-agents are tested at three layers:**
 
@@ -549,7 +581,7 @@ Each ADR must be accepted before its wave starts. Within the ADRs, these decisio
 | Runtime | Deployment-raised execution limits and timeout reply | Regression → direct once WS-4 adds a scenario with raised limits on a library runtime |
 | Runtime | Per-subject workspaces | New, regression, through CE-4 and CE-5 |
 | Serving and channels | OpenAI-compatible API | Streaming is direct (#314's live check) |
-| Installation and packaging | Command-line interface | New: `chat` and `ask` direct; `check`, `db` and `serve` n/a-live |
+| Installation and packaging | Command line | New, with CLI-6: `chat` and `ask` direct; `check`, `db` and `serve` n/a-live |
 | Operations | Migrations | Stays n/a-live; packaged location |
 
 The counts at the top of that section change with each item. The pull request that adds a row updates them, as "Keeping this current" requires.
@@ -587,7 +619,7 @@ Issues are created after the owner accepts the ADRs, one per work item, with lab
 
 | Issue | Items |
 |---|---|
-| #312 | CLI-1, CLI-2, CLI-4, CLI-5, CLI-7 |
+| #312 | CLI-1, CLI-2, CLI-4, CLI-5, CLI-7, all through #317 |
 | #310 | CLI-3 |
 | #314 | SSE-1 |
 | #259 | UD-1 |
@@ -597,7 +629,7 @@ Issues are created after the owner accepts the ADRs, one per work item, with lab
 
 **New issues:**
 
-1. `agents ask`: a one-shot command with `--json` for harnesses (CLI-6)
+1. The CLI follow-up to #317: `ask`, `--json`, `--strict`, `--env-file`, tool calls on stderr, golden help and subprocess tests (CLI-6)
 2. Workspace tools: hardened file access and `read_file` v2 (WS-1)
 3. Workspace tools: `write_file`, `edit_file` and `write:files` (WS-2)
 4. Workspace tools: `list_files` and `grep` (WS-3)

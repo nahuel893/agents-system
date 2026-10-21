@@ -105,6 +105,8 @@ breaker per tool.
 
 ### 4. Data governance
 
+> **Amended by ADR-015 (Proposed):** the migrations move into the package, so the revision cited below, `alembic/versions/001_add_audit_event.py`, becomes `src/agents_system/migrations/versions/001_add_audit_event.py` (ADR-015 D6). See [ADR-015 — The command-line interface](adr-015-command-line-interface.md).
+
 **What exists:** `Redactor` always strips phone numbers and emails from
 audit payloads, and redacts `message`/`body`/`text` unless
 `audit_policy.capture_tool_input` is set (`audit/redactor.py:24-45`).
