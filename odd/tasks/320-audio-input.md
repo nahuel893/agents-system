@@ -52,9 +52,9 @@ Not in scope:
 
 - [x] T1 — Core module `audio/` with tests (route: delegated writer; trigger: 2+ non-trivial files plus reading that prepares the write).
 - [x] T2 — Adapter consumer, `create_app(audio=...)`, `AgentRuntime.accepts_audio`, tests, docs EN + ES and features rows (route: the same delegated writer).
-- [ ] T3 — Offline checks: `ruff check .`, `ruff format --check .`, `mypy src/`, `pytest -q`; forbidden-terms scan.
-- [ ] T4 — Live: the adapter touches the served app, so run `tests/test_live_eval_phase1.py`, `tests/test_live_smoke.py` and the composition scenarios, on Haiku.
-- [ ] T5 — Native review per work unit; push and PR with `Closes #320` only after the owner's go-ahead.
+- [x] T3 — Offline checks: `ruff check .`, `ruff format --check .`, `mypy src/`, `pytest -q`; forbidden-terms scan.
+- [x] T4 — Live: the adapter touches the served app, so run `tests/test_live_eval_phase1.py`, `tests/test_live_smoke.py` and the composition scenarios, on Haiku.
+- [ ] T5 — Native review (done, approved); push and PR with `Closes #320` only after the owner's go-ahead.
 
 ## Delivery
 
@@ -63,6 +63,8 @@ The forecast is about 900 authored lines across T1 and T2, so there are two work
 - T2, the adapter consumer: slice 2, stacked on slice 1.
 
 This is the same shape the owner accepted for #321/#323.
+
+Update 2026-10-29: the assessment kept both commits under the review budget (medium risk, `under_budget`), so the native review covered the whole range `98aa9e8..00b0000` as one candidate. One PR now carries both commits, and each work unit stays a separate commit for reading.
 
 ## Acceptance criteria (from #320, adapter scope)
 
@@ -78,3 +80,10 @@ This is the same shape the owner accepted for #321/#323.
 - 2026-10-29: worktree, CodeGraph index and feature document created. Exploration done (delegated, read-only).
 - 2026-10-29: T1 done, route delegated writer. Added src/agents_system/audio with port, config, transcriber and processor, plus 57 offline tests. RED observed first as a collection ImportError, then GREEN. Observed: ruff check clean, ruff format check clean, mypy src clean, pytest -q 4038 passed 17 xfailed 0 failed, forbidden-terms scan clean.
 - 2026-10-29: T2 done, route delegated writer. Added integration/openai_audio.py with apply_audio and build_audio_routing, AgentRuntime.accepts_audio and model_id, create_app audio argument with the adapter wiring and the short-circuit, 25 offline tests, the deployment sections and the features rows, EN + ES. RED observed first as a collection ModuleNotFoundError, then GREEN. Observed: ruff check clean, ruff format check clean, mypy src clean, pytest -q 4063 passed 17 xfailed 0 failed, forbidden-terms scan clean, no new absolute paths. Deviations: a mapping with an unknown runtime id is rejected at boot in _boot_plan like execution_limits, because runtime ids are only known there, while a wrong type is rejected at create_app. Added AudioProcessor.fallback_text to the T1 module so the adapter can answer the fallback. A format outside the MIME table maps to audio/FORMAT, which the processor refuses as unsupported_mime unless the allow-list names it.
+- 2026-10-29: the parent spot-checked T1 and T2. `pytest -q tests/test_audio_*.py`: 57 passed. `pytest -q tests/test_openai_adapter_audio.py`: 25 passed. Both commits use the noreply identity and carry no attribution trailer.
+- 2026-10-29: T4 done (delegated verification) on 00b0000, `claude-haiku-5-5`, `EVAL_RUNS=3`. The reference model's key answers 401, so this needs a re-run on the reference model before release. The Haiku price in `MODEL_PRICES` was assumed, so costs are indicative only. Results:
+  - `tests/test_live_eval_phase1.py`: 3 passed (`check_stock` 3/3, `sql_query` 3/3);
+  - `tests/test_live_smoke.py`: 2 passed;
+  - `tests/test_live_eval_composition.py`: 3 passed, 11 scenarios at 3/3.
+  No live scenario sends audio. The runs show no regression, and the feature itself is covered offline.
+- 2026-10-29: native review of `98aa9e8..00b0000` (medium, granted by the owner): approved and acknowledged, lineage review-05ba898fc9672315, reliability lens, no correction and no findings.
