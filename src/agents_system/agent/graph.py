@@ -1359,6 +1359,13 @@ class AgentRuntime:
         # is at most an optional override, never required for this runtime's
         # usage to be priced.
         self._model_id = model_display_name(model)
+        # #320 -- what the model's own LangChain profile says about audio
+        # input; None when the profile is absent or silent (unknown).
+        profile = getattr(model, "profile", None)
+        declared = profile.get("audio_inputs") if isinstance(profile, dict) else None
+        self._accepts_audio: bool | None = (
+            declared if isinstance(declared, bool) else None
+        )
         # #78 Phase 0 Slice 2 -- see the `runtime_id`/`metrics` parameter
         # docs above.
         self._runtime_id = runtime_id if runtime_id is not None else self._model_id
@@ -1433,6 +1440,17 @@ class AgentRuntime:
             getattr(self._equipped.definition, "execution_limits", None),
             self._deployment_limits,
         )
+
+    @property
+    def model_id(self) -> str:
+        """The provider model id this runtime calls (``model_display_name``)."""
+        return self._model_id
+
+    @property
+    def accepts_audio(self) -> bool | None:
+        """Whether the model takes audio input, from its LangChain profile:
+        ``True``/``False`` when the profile says so, ``None`` when unknown."""
+        return self._accepts_audio
 
     @property
     def permissions(self) -> tuple[str, ...]:

@@ -51,7 +51,7 @@ Not in scope:
 ## Tasks
 
 - [x] T1 — Core module `audio/` with tests (route: delegated writer; trigger: 2+ non-trivial files plus reading that prepares the write).
-- [ ] T2 — Adapter consumer, `create_app(audio=...)`, `AgentRuntime.accepts_audio`, tests, docs EN + ES and features rows (route: the same delegated writer).
+- [x] T2 — Adapter consumer, `create_app(audio=...)`, `AgentRuntime.accepts_audio`, tests, docs EN + ES and features rows (route: the same delegated writer).
 - [ ] T3 — Offline checks: `ruff check .`, `ruff format --check .`, `mypy src/`, `pytest -q`; forbidden-terms scan.
 - [ ] T4 — Live: the adapter touches the served app, so run `tests/test_live_eval_phase1.py`, `tests/test_live_smoke.py` and the composition scenarios, on Haiku.
 - [ ] T5 — Native review per work unit; push and PR with `Closes #320` only after the owner's go-ahead.
@@ -77,3 +77,4 @@ This is the same shape the owner accepted for #321/#323.
 
 - 2026-10-29: worktree, CodeGraph index and feature document created. Exploration done (delegated, read-only).
 - 2026-10-29: T1 done, route delegated writer. Added src/agents_system/audio with port, config, transcriber and processor, plus 57 offline tests. RED observed first as a collection ImportError, then GREEN. Observed: ruff check clean, ruff format check clean, mypy src clean, pytest -q 4038 passed 17 xfailed 0 failed, forbidden-terms scan clean.
+- 2026-10-29: T2 done, route delegated writer. Added integration/openai_audio.py with apply_audio and build_audio_routing, AgentRuntime.accepts_audio and model_id, create_app audio argument with the adapter wiring and the short-circuit, 25 offline tests, the deployment sections and the features rows, EN + ES. RED observed first as a collection ModuleNotFoundError, then GREEN. Observed: ruff check clean, ruff format check clean, mypy src clean, pytest -q 4063 passed 17 xfailed 0 failed, forbidden-terms scan clean, no new absolute paths. Deviations: a mapping with an unknown runtime id is rejected at boot in _boot_plan like execution_limits, because runtime ids are only known there, while a wrong type is rejected at create_app. Added AudioProcessor.fallback_text to the T1 module so the adapter can answer the fallback. A format outside the MIME table maps to audio/FORMAT, which the processor refuses as unsupported_mime unless the allow-list names it.

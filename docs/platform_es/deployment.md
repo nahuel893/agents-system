@@ -397,6 +397,36 @@ OUTBOX_FALLBACK_REPLY='{"reports": "Algo salió mal con tu mensaje. Probá de nu
 - **El arranque falla** ante una política que nombra un runtime que no construye, o ante un valor inválido, nombrando el runtime.
 - **Una caída no está cubierta.** Una fila cuyo worker murió en el último intento se cierra en el siguiente claim con el evento de auditoría terminal pero sin respuesta: la plataforma no conoce ahí la dirección del usuario.
 
+### Entrada de audio en la API compatible con OpenAI
+
+*Llega en el próximo release.* Quien llama puede enviar voz como partes de contenido `input_audio` (`{"type": "input_audio", "input_audio": {"data": "<base64>", "format": "wav"}}`) a `POST /v1/chat/completions`. `create_app(audio=...)` decide qué recibe el modelo por cada parte. Sin esa opción no cambia nada: las partes llegan al modelo tal como se enviaron.
+
+```python
+from agents_system.audio import AudioConfig, AudioLimits, OpenAICompatibleTranscriber
+
+transcriber = OpenAICompatibleTranscriber(
+    "https://stt.example.com/v1", "whisper-1", api_key_env="STT_API_KEY"
+)
+app = create_app(
+    ...,
+    audio=AudioConfig(mode="auto", transcriber=transcriber),
+    # o por id de runtime: audio={"reports": AudioConfig(...)}
+)
+```
+
+Un único `AudioConfig` aplica a todos los runtimes. Un mapa aplica solo a los ids de runtime que nombra, y un id que este arranque no construye impide arrancar. Un tipo incorrecto falla en `create_app`.
+
+- **Modos.** `auto` (por defecto) envía audio nativo cuando se sabe que el modelo lo acepta, y una transcripción en caso contrario. `native` envía siempre audio nativo, `transcribe` siempre transcribe y `off` responde a toda parte de audio con el texto de respaldo.
+- **Nativo o transcripción.** Se sabe que el modelo acepta audio cuando su perfil de LangChain dice `audio_inputs: true` (`AgentRuntime.accepts_audio`). Un perfil desconocido, algo común en ids de modelos compatibles con OpenAI, cuenta como "no lo acepta", así que `auto` transcribe. `native_models` es un conjunto de ids de modelo del proveedor (`AgentRuntime.model_id`) que `auto` trata como capaces de audio sin importar su perfil.
+- **Límites.** `AudioLimits` contiene los tipos MIME permitidos, `max_bytes` (10 MiB por defecto) y `max_duration_s` (300 s por defecto). Se aplican antes de decodificar o de llamar al transcriptor. El tamaño se estima a partir de la longitud del base64 y luego se verifica con exactitud. La duración se verifica de antemano solo en WAV, desde su encabezado; para cualquier otro formato se verifica, después de la llamada, la duración que informa el transcriptor. `format` se traduce a un tipo MIME (`wav`, `mp3`, `mp4`/`m4a`, `ogg`/`opus`, `webm`, `flac`); un formato fuera de esa tabla, o fuera de `allowed_mime_types`, se rechaza.
+- **Texto de respaldo.** Una parte que no se puede procesar (rechazada por un límite, sin transcriptor, transcripción fallida o vacía, error inesperado) pasa a ser `fallback_text`, nunca un 500. Si el último mensaje del usuario contiene solo audio y nada de eso se pudo procesar, la API responde `fallback_text` como respuesta del asistente y no ejecuta ningún turno: sin costo de modelo, sin lugar de admisión, con el uso informado en cero, y quien envía recibe el texto una sola vez.
+- **Plantilla de la transcripción.** Una transcripción reemplaza la parte de audio como texto, mediante `transcript_template` (por defecto `[Voice message, transcribed automatically]: {text}`). El texto de la transcripción que se parezca al prefijo de la plantilla se elimina, de modo que lo dicho en voz no pueda falsificar el marcador. La transcripción es entrada no confiable del usuario, igual que el texto escrito: no recibe más confianza que un mensaje de usuario.
+- **Transcriptor.** `OpenAICompatibleTranscriber` llama a `/v1/audio/transcriptions` con su propio `timeout_s`. La clave de API se indica por nombre de variable de entorno (`api_key_env`), nunca se guarda en la configuración.
+- **Caché.** Los clientes reenvían el historial en cada solicitud, así que un LRU en proceso, con clave el SHA-256 del audio (`cache_size`, 128 por defecto, 0 lo desactiva), evita transcribir de nuevo el mismo mensaje de voz. Es por proceso: no se comparte entre workers y se pierde al reiniciar.
+- **El costo no se cuenta.** La llamada de voz a texto no forma parte del `usage` de la respuesta, que cubre solo el turno del modelo. Contarlo queda como seguimiento.
+- **Tamaño del cuerpo.** `adapter_max_body_bytes` (`ADAPTER_MAX_BODY_BYTES`, 1 MiB por defecto) limita el cuerpo de la solicitud, y el base64 suma un tercio al audio. Hay que subirlo para aceptar audio real, por encima de `max_bytes` en ese margen.
+- **Privacidad.** El audio crudo nunca se persiste. Los logs (`audio.resolved`, `adapter.audio_failed`) llevan el tipo MIME, el tamaño en bytes, la duración y la clase del fallo, nunca el audio ni la transcripción.
+
 ### Migrar desde los ids de runtime viejos
 
 Antes de ADR-004, el arranque desde Settings leía el rol y el despliegue del propio id de runtime: `acme__sales-agent`, o `_generic__sales-agent` sin despliegue. Ese esquema ya no existe. Un id de runtime es solo una clave, y un despliegue que sigue configurado a la vieja usanza falla al arrancar, nombrando el id no registrado y señalando `AGENT_REGISTRATIONS`. Para migrar:

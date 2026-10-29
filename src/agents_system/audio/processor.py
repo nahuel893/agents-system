@@ -59,6 +59,11 @@ class AudioProcessor:
         prefix = config.transcript_template.split("{text}", 1)[0].strip()
         self._marker = re.compile(re.escape(prefix), re.IGNORECASE) if prefix else None
 
+    @property
+    def fallback_text(self) -> str:
+        """The text that stands in for audio that could not be processed."""
+        return self._config.fallback_text
+
     async def resolve(
         self,
         audio: AudioInput,

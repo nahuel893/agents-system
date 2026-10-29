@@ -42,6 +42,7 @@ except ImportError as exc:
 from agents_system import __version__
 from agents_system.agent import models as _models
 from agents_system.agent.spec import Agent
+from agents_system.audio import AudioConfig
 from agents_system.channels.port import (
     Channel,
     ChannelAdapter,
@@ -70,6 +71,7 @@ from agents_system.harness.loader import (
 )
 from agents_system.harness.registry import RegistryFactory, ToolRegistry
 from agents_system.integration import openai_router, webhook_router
+from agents_system.integration.openai_audio import build_audio_routing
 from agents_system.integration.operator_api import SubjectThreads
 from agents_system.integration.operator_api import router as operator_router
 from agents_system.integration.whatsapp_client import WhatsAppClient
@@ -1676,6 +1678,16 @@ def _boot_plan(app: FastAPI, settings: Settings) -> _BootPlan:
                 f"{', '.join(unknown)}. Refusing to boot."
             )
 
+    audio_routing = getattr(app.state, "audio", None)
+    unknown_audio = sorted(
+        set(getattr(audio_routing, "by_runtime", None) or {}) - set(registrations)
+    )
+    if unknown_audio:
+        raise ValueError(
+            "audio (create_app(audio=...)) names runtime id(s) this boot does "
+            f"not build: {', '.join(unknown_audio)}. Refusing to boot."
+        )
+
     raw_retry = getattr(app.state, "outbox_retry", None)
     retry_policies = build_retry_policies(
         policies=raw_retry,
@@ -1727,6 +1739,7 @@ def create_app(
     title: str = "agents_system",
     chat_model: BaseChatModel | None = None,
     channels: Mapping[str, Channel] | None = None,
+    audio: AudioConfig | Mapping[str, AudioConfig] | None = None,
 ) -> FastAPI:
     """Application factory. Returns a configured FastAPI instance.
 
@@ -1848,9 +1861,19 @@ def create_app(
         or ``AGENT_REGISTRATIONS``), resolve ``untrusted_input=True`` and fit
         the outbox lease, or boot fails -- the checks ``WHATSAPP_RUNTIME_ID``
         gets. ``None`` (the default) registers none.
+    audio:
+        How the OpenAI-compatible adapter handles ``input_audio`` content
+        parts (#320): an ``agents_system.audio.AudioConfig`` for every
+        runtime, or a mapping of runtime id to ``AudioConfig`` for those
+        runtimes only (an id this boot does not build refuses to boot).
+        Depending on the config and the model, a part becomes a native audio
+        block, a transcript or the fallback text. ``None`` (the default)
+        changes nothing: parts pass through as before. A wrong type fails
+        here.
     """
     setup_logging()
     registered_channels = _validate_channels(channels)
+    audio_routing = build_audio_routing(audio)
 
     settings = get_settings()
     application = FastAPI(
@@ -1876,6 +1899,7 @@ def create_app(
     application.state.timeout_reply = timeout_reply
     application.state.tool_error_reply = tool_error_reply
     application.state.outbox_retry = outbox_retry
+    application.state.audio = audio_routing
     application.state.usage_ledger = None
     application.state.checkpoint_threads = None
     application.state.scope_provider_factory = scope_provider_factory

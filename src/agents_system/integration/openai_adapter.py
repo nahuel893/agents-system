@@ -45,6 +45,7 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
 from agents_system.config import get_settings
 from agents_system.integration.body_limits import read_bounded_body
+from agents_system.integration.openai_audio import apply_audio
 
 logger = structlog.get_logger()
 
@@ -278,6 +279,29 @@ async def chat_completions(request: Request) -> dict[str, Any]:
 
     # Map messages (client system dropped — AD#6)
     openai_messages: list[dict[str, Any]] = body.get("messages", [])
+
+    # #320 -- resolve `input_audio` parts (native block, transcript or the
+    # fallback text) before mapping. Nothing configured: untouched.
+    audio_routing = getattr(request.app.state, "audio", None)
+    processor = (
+        audio_routing.processor_for(model_id) if audio_routing is not None else None
+    )
+    if processor is not None:
+        accepts_audio = getattr(runtime, "accepts_audio", None)
+        provider_model = getattr(runtime, "model_id", None)
+        applied = await apply_audio(
+            openai_messages,
+            processor,
+            model_id=provider_model if isinstance(provider_model, str) else None,
+            model_accepts_audio=accepts_audio
+            if isinstance(accepts_audio, bool)
+            else None,
+        )
+        if applied.all_audio_failed:
+            # Nothing the model could answer: reply the fallback once, run no
+            # turn, spend no model cost and take no admission slot.
+            return _completion(model_id, processor.fallback_text, usage=_ZERO_USAGE)
+        openai_messages = applied.messages
     lc_messages = map_messages(openai_messages)
 
     # ADR-011: who this turn is for. Only a deployment-supplied resolver over
@@ -364,6 +388,22 @@ async def chat_completions(request: Request) -> dict[str, Any]:
     # Extract final assistant text
     assistant_text = _extract_assistant_text(turn_result.messages)
 
+    return _completion(
+        model_id, assistant_text, usage=_usage_payload(turn_result.usage)
+    )
+
+
+_ZERO_USAGE: dict[str, int] = {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+}
+
+
+def _completion(
+    model_id: str, assistant_text: str, *, usage: dict[str, int] | None
+) -> dict[str, Any]:
+    """The OpenAI-shaped chat completion body."""
     now = int(time.time())
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
@@ -385,7 +425,7 @@ async def chat_completions(request: Request) -> dict[str, Any]:
         # `_usage_payload` turns that into a top-level `"usage": null`, never
         # an object with null fields (the official openai SDK's
         # CompletionUsage requires non-Optional ints).
-        "usage": _usage_payload(turn_result.usage),
+        "usage": usage,
     }
 
 
